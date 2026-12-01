@@ -89,8 +89,13 @@ interface EliteKleingruppe {
   name: string;
 }
 
-export function TeilnehmerForm({ teilnehmer, participantType, onClose, onSaved, onDelete, dozenten }: TeilnehmerFormProps) {
+export function TeilnehmerForm({ teilnehmer: teilnehmerProp, participantType, onClose, onSaved, onDelete, dozenten }: TeilnehmerFormProps) {
   const { addToast } = useToastStore();
+  // Lokal gespeicherter Datensatz: nach "Zwischenspeichern" (z.B. über den
+  // Warn-Dialog beim Tab-Wechsel) verhält sich das Formular wie im
+  // Bearbeiten-Modus, ohne dass der Parent das Modal schließen muss.
+  const [localTeilnehmer, setLocalTeilnehmer] = useState<Teilnehmer | null>(null);
+  const teilnehmer = localTeilnehmer ?? teilnehmerProp;
   const [isLoading, setIsLoading] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [eliteKleingruppen, setEliteKleingruppen] = useState<EliteKleingruppe[]>([]);
@@ -288,8 +293,9 @@ export function TeilnehmerForm({ teilnehmer, participantType, onClose, onSaved, 
         const fileNameTnMatch = file.name.match(/TN(\d+)/i);
         if (fileNameTnMatch) tnRaw = fileNameTnMatch[1];
       }
-      // Clean up: remove "TN" prefix if already present, remove non-digits
-      const tnDigits = tnRaw.replace(/[^0-9]/g, '');
+      // Clean up: prefer a "TN<digits>" pattern, otherwise take the first group
+      // of digits (e.g. "2479-2479_2" from combined TN/contract cells -> 2479)
+      const tnDigits = tnRaw.match(/TN\s*([0-9]+)/i)?.[1] || tnRaw.match(/[0-9]+/)?.[0] || '';
       const tnNummer = tnDigits ? `TN${tnDigits.padStart(5, '0')}` : formData.tn_nummer;
       console.log('EU-Vorblatt Import - TN raw:', tnRaw, 'TN parsed:', tnNummer);
       const fullName = getCellValue(contactSheet, 'C5');
@@ -620,7 +626,9 @@ export function TeilnehmerForm({ teilnehmer, participantType, onClose, onSaved, 
       // Skip auto-fetch if data was imported from Excel
       if (hasImportedData.current) return;
 
-      if (!isEditing && !teilnehmer) {
+      // isEditing is false for draft objects without id (e.g. VB-only
+      // profiles prefilled for conversion to a real teilnehmer)
+      if (!isEditing) {
         try {
           const { data, error } = await supabase.rpc('get_next_tn_nummer');
           if (error) {
@@ -1131,16 +1139,22 @@ export function TeilnehmerForm({ teilnehmer, participantType, onClose, onSaved, 
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    await saveTeilnehmer(true);
+  };
 
+  // Speichert den Teilnehmer. Bei closeAfterSave=false bleibt das Modal offen
+  // und der neu angelegte Datensatz wird lokal gesetzt, damit anschließend
+  // z.B. der Verträge-Tab direkt weiterarbeiten kann.
+  const saveTeilnehmer = async (closeAfterSave: boolean): Promise<boolean> => {
     if (!formData.first_name.trim() || !formData.last_name.trim()) {
       addToast('Bitte Vor- und Nachname eingeben', 'error');
-      return;
+      return false;
     }
 
     const isTnNummerValid = await validateTnNummer(formData.tn_nummer || '');
     if (!isTnNummerValid) {
       addToast('Bitte gültige TN-Nummer eingeben', 'error');
-      return;
+      return false;
     }
 
     // Validate per-subject hours don't exceed total
@@ -1151,7 +1165,7 @@ export function TeilnehmerForm({ teilnehmer, participantType, onClose, onSaved, 
         (formData.legal_areas.includes('Öffentliches Recht') ? (formData.hours_oeffentliches_recht || 0) : 0);
       if (sumHours > formData.booked_hours) {
         addToast(`Die Summe der Stunden pro Rechtsgebiet (${sumHours}) übersteigt das gebuchte Stundenpaket (${formData.booked_hours})`, 'error');
-        return;
+        return false;
       }
     }
 
@@ -1160,19 +1174,57 @@ export function TeilnehmerForm({ teilnehmer, participantType, onClose, onSaved, 
     try {
       const fullName = `${formData.first_name.trim()} ${formData.last_name.trim()}`;
 
-      // Check for duplicate names (only when creating new user)
+      // Check for existing profiles matching name or e-mail. A profile that
+      // has no teilnehmer record yet (e.g. a Videoklausurenkorrektur customer
+      // created via the shop) is linked to the new teilnehmer via profile_id
+      // instead of blocking the creation.
       const isEditing = !!teilnehmer?.id;
+      let linkedProfile: { id: string; full_name: string; email: string | null; additional_roles?: string[] | null } | null = null;
       if (!isEditing) {
-        const { data: existingProfiles } = await supabase
+        const emailTrimmed = formData.email.trim();
+        const { data: nameMatches } = await supabase
           .from('profiles')
-          .select('id, full_name, email')
+          .select('id, full_name, email, additional_roles')
           .eq('full_name', fullName);
 
-        if (existingProfiles && existingProfiles.length > 0) {
-          const existingEmails = existingProfiles.map(p => p.email).join(', ');
-          addToast(`⚠️ Ein Benutzer mit dem Namen "${fullName}" existiert bereits (${existingEmails}). Bitte verwenden Sie einen eindeutigen Namen.`, 'error');
-          setIsLoading(false);
-          return;
+        let emailMatches: { id: string; full_name: string; email: string | null; additional_roles?: string[] | null }[] = [];
+        if (emailTrimmed) {
+          const { data } = await supabase
+            .from('profiles')
+            .select('id, full_name, email, additional_roles')
+            .ilike('email', emailTrimmed);
+          emailMatches = data || [];
+        }
+
+        const candidates = [...(nameMatches || [])];
+        for (const p of emailMatches) {
+          if (!candidates.some(c => c.id === p.id)) candidates.push(p);
+        }
+
+        if (candidates.length > 0) {
+          // Which candidates already have a teilnehmer record?
+          const { data: linkedTeilnehmer } = await supabase
+            .from('teilnehmer')
+            .select('profile_id')
+            .in('profile_id', candidates.map(p => p.id));
+
+          const linkedIds = new Set((linkedTeilnehmer || []).map(t => t.profile_id));
+          const alreadyTeilnehmer = candidates.filter(p => linkedIds.has(p.id));
+
+          if (alreadyTeilnehmer.length > 0) {
+            const existingEmails = alreadyTeilnehmer.map(p => p.email).join(', ');
+            addToast(`⚠️ Ein Benutzer mit dem Namen "${fullName}" existiert bereits (${existingEmails}). Bitte verwenden Sie einen eindeutigen Namen.`, 'error');
+            return false;
+          }
+
+          // Same person exists as a user account but has no teilnehmer record
+          // yet -> link instead of blocking. Prefer an e-mail match.
+          linkedProfile =
+            (emailTrimmed
+              ? candidates.find(p => p.email?.toLowerCase() === emailTrimmed.toLowerCase())
+              : undefined) ||
+            candidates.find(p => p.full_name === fullName) ||
+            candidates[0];
         }
       }
 
@@ -1185,8 +1237,7 @@ export function TeilnehmerForm({ teilnehmer, participantType, onClose, onSaved, 
 
       if (!dozentId && !formData.elite_kleingruppe) {
         addToast('Bitte mindestens einen Dozenten zuweisen', 'error');
-        setIsLoading(false);
-        return;
+        return false;
       }
 
       const dataToSave = {
@@ -1251,9 +1302,13 @@ export function TeilnehmerForm({ teilnehmer, participantType, onClose, onSaved, 
 
         addToast('Teilnehmer wurde aktualisiert', 'success');
       } else {
-        // For Elite-Kleingruppe or VB participants, create user account first
-        const needsAccount = (formData.is_elite_kleingruppe && formData.email && formData.elite_kleingruppe_id) ||
-                            (formData.is_vb && formData.email);
+        // For Elite-Kleingruppe or VB participants, create user account first.
+        // WICHTIG: Wenn oben bereits ein Profil verknüpft wurde, wird create-user
+        // komplett übersprungen – es würde eine Re-Invitation-Mail senden und
+        // per Upsert role/additional_roles des bestehenden Profils überschreiben.
+        const needsAccount = !linkedProfile &&
+                            ((formData.is_elite_kleingruppe && formData.email && formData.elite_kleingruppe_id) ||
+                            (formData.is_vb && formData.email));
 
         if (needsAccount) {
           console.log('Creating user account for participant...');
@@ -1267,7 +1322,10 @@ export function TeilnehmerForm({ teilnehmer, participantType, onClose, onSaved, 
             email: formData.email,
             fullName: fullName,
             role: 'teilnehmer',
-            additionalRoles: additionalRoles.length > 0 ? additionalRoles : undefined
+            additionalRoles: additionalRoles.length > 0 ? additionalRoles : undefined,
+            // WICHTIG: Unter keinen Umständen eine E-Mail versenden.
+            // Einladungen werden manuell über die Benutzerverwaltung ausgelöst.
+            sendWelcomeEmail: false
           };
 
           // Add Elite-Kleingruppe data if applicable
@@ -1323,7 +1381,7 @@ export function TeilnehmerForm({ teilnehmer, participantType, onClose, onSaved, 
                 addToast('Benutzer erstellt, aber einige Daten konnten nicht gespeichert werden', 'error');
               } else {
                 savedTeilnehmerId = newId;
-                addToast('Teilnehmer wurde erfolgreich erstellt und Einladungs-E-Mail wurde gesendet', 'success');
+                addToast('Teilnehmer wurde erfolgreich erstellt (keine E-Mail versendet)', 'success');
               }
             } else {
               throw new Error('Profile not found after creation');
@@ -1332,19 +1390,43 @@ export function TeilnehmerForm({ teilnehmer, participantType, onClose, onSaved, 
             throw new Error(result.error || 'Fehler beim Erstellen des User-Accounts');
           }
         } else {
-          // Regular teilnehmer without user account
+          // Regular teilnehmer without user account. If a profile was matched
+          // above (e.g. existing Videoklausurenkorrektur customer), link the
+          // teilnehmer to it via profile_id.
           const newId = crypto.randomUUID();
           const { error } = await supabase
             .from('teilnehmer')
             .insert({
               ...dataToSave,
               id: newId,
+              profile_id: linkedProfile?.id ?? null,
               created_at: new Date().toISOString()
             });
 
           if (error) throw error;
           savedTeilnehmerId = newId;
-          addToast('Teilnehmer wurde hinzugefügt', 'success');
+
+          // Bei VB-Teilnehmern, die an ein bestehendes Profil verknüpft wurden,
+          // sicherstellen, dass das Profil die videobesprechung-Rolle hat.
+          if (linkedProfile && formData.is_vb) {
+            const existingRoles = linkedProfile.additional_roles ?? [];
+            if (!existingRoles.includes('videobesprechung')) {
+              const { error: roleError } = await supabase
+                .from('profiles')
+                .update({ additional_roles: [...existingRoles, 'videobesprechung'] })
+                .eq('id', linkedProfile.id);
+              if (roleError) {
+                console.error('Could not add videobesprechung role:', roleError);
+              }
+            }
+          }
+
+          addToast(
+            linkedProfile
+              ? `Teilnehmer wurde hinzugefügt und mit dem bestehenden Konto (${linkedProfile.email}) verknüpft`
+              : 'Teilnehmer wurde hinzugefügt',
+            'success'
+          );
         }
       }
 
@@ -1393,13 +1475,46 @@ export function TeilnehmerForm({ teilnehmer, participantType, onClose, onSaved, 
         }
       }
 
-      onClose();
+      if (closeAfterSave) {
+        onClose();
+      } else if (!isEditing && savedTeilnehmerId) {
+        // Zwischenspeichern: neuen Datensatz lokal setzen -> Formular wechselt
+        // in den Bearbeiten-Modus, Tabs wie Verträge können weiterarbeiten.
+        const { data: created } = await supabase
+          .from('teilnehmer')
+          .select('*')
+          .eq('id', savedTeilnehmerId)
+          .single();
+        if (created) setLocalTeilnehmer(created);
+      }
+      return true;
     } catch (error) {
       console.error('Error saving teilnehmer:', error);
       addToast('Fehler beim Speichern des Teilnehmers', 'error');
+      return false;
     } finally {
       setIsLoading(false);
     }
+  };
+
+  // Verträge und Credits benötigen einen gespeicherten Teilnehmer-Datensatz.
+  // Beim Wechsel auf diese Tabs ohne gespeicherten Datensatz wird vorher
+  // gefragt, ob die aktuellen Änderungen gespeichert werden sollen.
+  const handleTabChange = (tabId: typeof activeTab) => {
+    if ((tabId === 'vertraege' || tabId === 'credits') && !teilnehmer?.id) {
+      setConfirmDialog({
+        title: 'Änderungen speichern?',
+        message: 'Dieser Bereich benötigt einen gespeicherten Teilnehmer.\nSollen die aktuellen Daten jetzt gespeichert werden?',
+        confirmLabel: 'Speichern',
+        variant: 'primary',
+        onConfirm: async () => {
+          const saved = await saveTeilnehmer(false);
+          if (saved) setActiveTab(tabId);
+        },
+      });
+      return;
+    }
+    setActiveTab(tabId);
   };
 
   return (
@@ -1449,7 +1564,7 @@ export function TeilnehmerForm({ teilnehmer, participantType, onClose, onSaved, 
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => handleTabChange(tab.id)}
                 className={`flex items-center gap-2 px-6 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
                   activeTab === tab.id
                     ? 'border-primary text-primary bg-white'
@@ -1598,7 +1713,7 @@ export function TeilnehmerForm({ teilnehmer, participantType, onClose, onSaved, 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">
-                        E-Mail-Adresse
+                        E-Mail-Adresse <span className="text-gray-400 font-normal">(optional – leer = kein Login)</span>
                       </label>
                       <input
                         type="email"

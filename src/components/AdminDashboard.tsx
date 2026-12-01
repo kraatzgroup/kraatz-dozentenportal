@@ -49,6 +49,10 @@ const isContractActive = (t: any): boolean => {
 // Elite-Kleingruppe participants are never considered "completed" - they only appear in Elite filter
 // For regular teilnehmer: contract must be expired
 const isTeilnehmerCompleted = (t: any): boolean => {
+  // VB-only profiles (no teilnehmer record yet) are neither active nor completed
+  if (t._vb_only) {
+    return false;
+  }
   // Elite-Kleingruppe participants should never be counted as completed
   if (t.is_elite_kleingruppe || t.elite_kleingruppe) {
     return false;
@@ -688,11 +692,21 @@ export function AdminDashboard({ mode = 'admin' }: { mode?: 'admin' | 'accountin
         }
       }));
 
+      // Fetch ALL profiles with videobesprechung role, including shop
+      // customers that have no teilnehmer record yet — they should still be
+      // findable in the Teilnehmer Übersicht.
+      const { data: vbProfilesAll } = await supabase
+        .from('profiles')
+        .select('id, full_name, first_name, last_name, email, additional_roles, is_archived')
+        .contains('additional_roles', ['videobesprechung']);
+
       // Fetch vb_orders for VB participants - identify VB users by additional_roles
-      const vbProfileIds = (teilnehmerWithProfiles || [])
-        .filter(t => t.profile?.additional_roles?.includes('videobesprechung'))
-        .map(t => t.profile_id)
-        .filter(Boolean);
+      const vbProfileIds = [
+        ...(teilnehmerWithProfiles || [])
+          .filter(t => t.profile?.additional_roles?.includes('videobesprechung'))
+          .map(t => t.profile_id),
+        ...(vbProfilesAll || []).map(p => p.id),
+      ].filter(Boolean);
 
       const { data: vbOrdersData, error: vbOrdersError } = await supabase
         .from('vb_orders')
@@ -1012,7 +1026,31 @@ export function AdminDashboard({ mode = 'admin' }: { mode?: 'admin' | 'accountin
         return t;
       });
 
-      setTeilnehmer(teilnehmerWithVBCredits);
+      // Append VB shop customers that have no teilnehmer record yet
+      // (_vb_only), so they show up in the Teilnehmer Übersicht as well.
+      const linkedProfileIds = new Set(
+        teilnehmerWithVBCredits.map(t => t.profile_id).filter(Boolean)
+      );
+      const linkedEmails = new Set(
+        teilnehmerWithVBCredits.map(t => (t.email || '').toLowerCase()).filter(Boolean)
+      );
+      const vbOnlyEntries = (vbProfilesAll || [])
+        .filter(p => !p.is_archived)
+        .filter(p => !linkedProfileIds.has(p.id) && !(p.email && linkedEmails.has(p.email.toLowerCase())))
+        .map(p => ({
+          id: `vb-${p.id}`,
+          profile_id: p.id,
+          name: p.full_name,
+          first_name: p.first_name,
+          last_name: p.last_name,
+          email: p.email,
+          is_vb: true,
+          _vb_only: true,
+          vb_credits: vbCreditsByProfile[p.id] || { total: 0, used: 0, remaining: 0 },
+          profile: { id: p.id, additional_roles: p.additional_roles || [] },
+        }));
+
+      setTeilnehmer([...teilnehmerWithVBCredits, ...vbOnlyEntries]);
     } catch (error) {
       console.error('Error fetching teilnehmer:', error);
     }
@@ -2476,7 +2514,7 @@ export function AdminDashboard({ mode = 'admin' }: { mode?: 'admin' | 'accountin
                             {t.is_vb && (
                               <div className="mt-1">
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200">
-                                  Videoklausurenkorrektur
+                                  Videoklausurenkorrektur{t._vb_only ? ' (nur Konto)' : ''}
                                 </span>
                               </div>
                             )}
@@ -2672,13 +2710,15 @@ export function AdminDashboard({ mode = 'admin' }: { mode?: 'admin' | 'accountin
                           <div className="pt-2 border-t mt-2">
                             <button
                               onClick={() => {
-                                setSelectedTeilnehmerForEdit(t);
+                                // VB-only profiles open a prefilled create form —
+                                // saving creates the real teilnehmer linked to the profile
+                                setSelectedTeilnehmerForEdit(t._vb_only ? { ...t, id: undefined } : t);
                                 setShowTeilnehmerForm(true);
                               }}
                               className="w-full flex items-center justify-center px-3 py-1.5 text-sm text-primary bg-primary/10 rounded-md hover:bg-primary/20 transition-colors"
                             >
                               <Edit2 className="h-3 w-3 mr-1.5" />
-                              Bearbeiten
+                              {t._vb_only ? 'Als Teilnehmer anlegen' : 'Bearbeiten'}
                             </button>
                           </div>
                         </div>
@@ -2752,7 +2792,9 @@ export function AdminDashboard({ mode = 'admin' }: { mode?: 'admin' | 'accountin
                             <td className="px-4 sm:px-6 py-4 whitespace-nowrap">
                               <button
                                 onClick={() => {
-                                  setSelectedTeilnehmerForEdit(t);
+                                  // VB-only profiles open a prefilled create form —
+                                  // saving creates the real teilnehmer linked to the profile
+                                  setSelectedTeilnehmerForEdit(t._vb_only ? { ...t, id: undefined } : t);
                                   setShowTeilnehmerForm(true);
                                 }}
                                 className="flex items-center text-left hover:bg-gray-100 rounded-lg p-1 -m-1 transition-colors"
@@ -2768,7 +2810,7 @@ export function AdminDashboard({ mode = 'admin' }: { mode?: 'admin' | 'accountin
                                   {t.is_vb && (
                                     <div className="mt-1">
                                       <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200">
-                                        Videoklausurenkorrektur
+                                        Videoklausurenkorrektur{t._vb_only ? ' (nur Konto)' : ''}
                                       </span>
                                     </div>
                                   )}
@@ -2913,6 +2955,15 @@ export function AdminDashboard({ mode = 'admin' }: { mode?: 'admin' | 'accountin
                             </td>
                             <td className="px-4 sm:px-6 py-4 whitespace-nowrap">
                               {(() => {
+                                // VB-only profile (shop customer without teilnehmer record) — show remaining credits
+                                if (t._vb_only) {
+                                  return (
+                                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800">
+                                      {t.vb_credits?.remaining || 0} Credits
+                                    </span>
+                                  );
+                                }
+
                                 // Check if has contract hours
                                 const hasContractHours = t.booked_hours && t.booked_hours > 0;
                                 
@@ -2967,6 +3018,7 @@ export function AdminDashboard({ mode = 'admin' }: { mode?: 'admin' | 'accountin
                             </td>
                             <td className="px-4 sm:px-6 py-4 whitespace-nowrap text-right">
                               <div className="flex items-center justify-end gap-1">
+                                {!t._vb_only && (
                                 <button
                                   onClick={() => {
                                     setSelectedTeilnehmerForNotes(t);
@@ -2978,16 +3030,20 @@ export function AdminDashboard({ mode = 'admin' }: { mode?: 'admin' | 'accountin
                                 >
                                   <FileText className="h-4 w-4" />
                                 </button>
+                                )}
                                 <button
                                   onClick={() => {
-                                    setSelectedTeilnehmerForEdit(t);
+                                    // VB-only profiles open a prefilled create form —
+                                    // saving creates the real teilnehmer linked to the profile
+                                    setSelectedTeilnehmerForEdit(t._vb_only ? { ...t, id: undefined } : t);
                                     setShowTeilnehmerForm(true);
                                   }}
                                   className="p-1.5 text-gray-400 hover:text-primary hover:bg-gray-100 rounded transition-colors"
-                                  title="Teilnehmer bearbeiten"
+                                  title={t._vb_only ? 'Als Teilnehmer anlegen' : 'Teilnehmer bearbeiten'}
                                 >
                                   <Edit2 className="h-4 w-4" />
                                 </button>
+                                {!t._vb_only && (
                                 <button
                                   onClick={async (e) => {
                                     e.stopPropagation();
@@ -3040,6 +3096,7 @@ export function AdminDashboard({ mode = 'admin' }: { mode?: 'admin' | 'accountin
                                 >
                                   <Download className="h-4 w-4" />
                                 </button>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -4495,11 +4552,6 @@ export function AdminDashboard({ mode = 'admin' }: { mode?: 'admin' | 'accountin
       {showStundenzettel && selectedTeilnehmerForStundenzettel && (
         <div 
           className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
-          onClick={() => {
-            setShowStundenzettel(false);
-            setSelectedTeilnehmerForStundenzettel(null);
-            fetchTeilnehmer();
-          }}
         >
           <div 
             className="bg-white rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6"
