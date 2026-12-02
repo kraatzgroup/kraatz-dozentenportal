@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookPlus, Loader2, Send, RefreshCw, Search, UserPlus, Pencil, Trash2, Bell, ChevronDown, ChevronUp, Plus } from 'lucide-react';
+import { BookPlus, Loader2, Send, RefreshCw, Search, UserPlus, Pencil, Trash2, Bell, ChevronDown, ChevronUp, Plus, CalendarClock } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useToastStore } from '../store/toastStore';
 import { useAuthStore } from '../store/authStore';
@@ -31,7 +31,8 @@ interface NachbuchungRow {
   teilnehmer_tn_nummer: string | null;
   dozent_id: string | null;
   rechtsgebiet: string;
-  status: 'ausstehend' | 'beantwortet';
+  status: 'ausstehend' | 'beantwortet' | 'geplant';
+  scheduled_for: string | null;
   sent_at: string;
   responded_at: string | null;
   reminder_sent_at: string | null;
@@ -54,6 +55,12 @@ function splitName(full: string): { vorname: string; nachname: string } {
 
 function isPlaceholderEmail(email: string): boolean {
   return /^dozent\d+@kraatz-group\.de$/i.test(email.trim());
+}
+
+function toLocalDateInput(iso: string): string {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 function participantKey(r: NachbuchungRow): string {
@@ -106,6 +113,8 @@ export function Nachbuchungen() {
   const formRef = useRef<HTMLDivElement>(null);
 
   const [sending, setSending] = useState(false);
+  const [scheduleSend, setScheduleSend] = useState(false);
+  const [scheduledDate, setScheduledDate] = useState('');
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [resendRows, setResendRows] = useState<NachbuchungRow[] | null>(null);
@@ -148,7 +157,7 @@ export function Nachbuchungen() {
   const fetchList = async () => {
     const { data, error } = await supabase
       .from('nachbuchungen')
-      .select('id, teilnehmer_id, teilnehmer_name, teilnehmer_tn_nummer, dozent_id, rechtsgebiet, status, sent_at, responded_at, reminder_sent_at, antwort_bedarf, antwort_stunden, antwort_erreichbar, antwort_grund_lernziel, antwort_notiz, nachbuchung_zustande, nachbuchung_stunden, nachbuchung_provision')
+      .select('id, teilnehmer_id, teilnehmer_name, teilnehmer_tn_nummer, dozent_id, rechtsgebiet, status, scheduled_for, sent_at, responded_at, reminder_sent_at, antwort_bedarf, antwort_stunden, antwort_erreichbar, antwort_grund_lernziel, antwort_notiz, nachbuchung_zustande, nachbuchung_stunden, nachbuchung_provision')
       .order('sent_at', { ascending: false });
 
     if (error) {
@@ -269,7 +278,18 @@ export function Nachbuchungen() {
   const viewAnswerRechtsgebiete = [...new Set(viewAnswerRows.map((r) => r.rechtsgebiet))];
   const viewAnswerCurrent = viewAnswerRows.find((r) => r.rechtsgebiet === viewAnswerRechtsgebiet) || null;
 
-  const activeRows = rows.filter((r) => r.nachbuchung_zustande === null);
+  const activeRows = rows.filter((r) => r.nachbuchung_zustande === null && r.status !== 'geplant');
+  const scheduledRows = rows
+    .filter((r) => r.status === 'geplant')
+    .sort((a, b) => (a.scheduled_for || '').localeCompare(b.scheduled_for || ''));
+  const editingRow = editingId ? rows.find((r) => r.id === editingId) : undefined;
+
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+  const tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const minScheduleDate = `${tomorrow.getFullYear()}-${pad2(tomorrow.getMonth() + 1)}-${pad2(tomorrow.getDate())}`;
   const nachbuchungenRows = rows.filter((r) => r.nachbuchung_zustande === true);
   const keineNachbuchungenRows = rows.filter((r) => r.nachbuchung_zustande === false);
 
@@ -322,11 +342,15 @@ export function Nachbuchungen() {
     setDozentEmail('');
     setDozentDropdownOpen(false);
     setEditingId(null);
+    setScheduleSend(false);
+    setScheduledDate('');
   };
 
   const startEdit = (row: NachbuchungRow) => {
     formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     setEditingId(row.id);
+    setScheduleSend(row.status === 'geplant');
+    setScheduledDate(row.status === 'geplant' && row.scheduled_for ? toLocalDateInput(row.scheduled_for) : '');
     setRechtsgebiet(row.rechtsgebiet);
     setDozentId(row.dozent_id || '');
     const dz = dozenten.find((d) => d.id === row.dozent_id);
@@ -477,6 +501,21 @@ export function Nachbuchungen() {
       return;
     }
 
+    const wantsSchedule = scheduleSend && (!editingId || editingRow?.status === 'geplant');
+    if (wantsSchedule) {
+      if (!scheduledDate) {
+        addToast('Bitte ein Versanddatum auswählen', 'error');
+        return;
+      }
+      if (!editingId && scheduledDate <= todayStr) {
+        addToast('Versanddatum muss in der Zukunft liegen – für heute einfach direkt abschicken', 'error');
+        return;
+      }
+    }
+    const scheduledForIso = wantsSchedule && scheduledDate
+      ? new Date(`${scheduledDate}T08:00:00`).toISOString()
+      : null;
+
     setSending(true);
     try {
       const base = { dozent_id: dozentId, rechtsgebiet, dozent_email: dozentEmail.trim() };
@@ -485,13 +524,20 @@ export function Nachbuchungen() {
         : { ...base, teilnehmer_name: createName.trim(), teilnehmer_tn_nummer: createTnNummer.trim() || null };
 
       if (editingId) {
-        const { error } = await supabase.functions.invoke('nachbuchung-aendern', { body: { id: editingId, ...body } });
+        const editBody = scheduledForIso ? { id: editingId, ...body, scheduled_for: scheduledForIso } : { id: editingId, ...body };
+        const { error } = await supabase.functions.invoke('nachbuchung-aendern', { body: editBody });
         if (error) throw error;
         addToast('Anfrage geändert', 'success');
       } else {
-        const { error } = await supabase.functions.invoke('nachbuchung-senden', { body });
+        const createBody = scheduledForIso ? { ...body, scheduled_for: scheduledForIso } : body;
+        const { data, error } = await supabase.functions.invoke('nachbuchung-senden', { body: createBody });
         if (error) throw error;
-        addToast('Nachbuchungs-Anfrage an den Dozenten gesendet', 'success');
+        addToast(
+          data?.scheduled
+            ? 'Anfrage für den geplanten Versand vorgemerkt'
+            : 'Nachbuchungs-Anfrage an den Dozenten gesendet',
+          'success',
+        );
       }
 
       resetForm();
@@ -715,14 +761,53 @@ export function Nachbuchungen() {
             )}
           </div>
 
+          {/* Versand vorplanen (nur bei Neuanlage oder bereits geplanten Anfragen) */}
+          {(!editingId || editingRow?.status === 'geplant') && (
+            <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-3">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={scheduleSend}
+                  onChange={(e) => setScheduleSend(e.target.checked)}
+                  className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
+                />
+                <span className="text-sm font-medium text-gray-700 flex items-center gap-1.5">
+                  <CalendarClock className="h-4 w-4 text-primary" />
+                  Versand terminlich vorplanen
+                </span>
+              </label>
+              {scheduleSend && (
+                <div>
+                  <label className={labelClass}>Versanddatum</label>
+                  <input
+                    type="date"
+                    value={scheduledDate}
+                    min={editingId ? undefined : minScheduleDate}
+                    onChange={(e) => setScheduledDate(e.target.value)}
+                    className={`${inputClass} sm:w-56`}
+                  />
+                  <p className="mt-1 text-xs text-gray-500">
+                    Die E-Mail wird am gewählten Tag morgens um 8 Uhr automatisch versendet.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="flex items-center gap-2">
             <button
               type="submit"
               disabled={sending || dozentEmailInvalid}
               className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-primary text-white rounded-lg font-medium hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-              {editingId ? 'Speichern' : 'Abschicken'}
+              {sending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : scheduleSend && (!editingId || editingRow?.status === 'geplant') ? (
+                <CalendarClock className="h-4 w-4" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}
+              {editingId ? 'Speichern' : scheduleSend ? 'Vormerken' : 'Abschicken'}
             </button>
             {editingId && (
               <button
@@ -839,6 +924,81 @@ export function Nachbuchungen() {
         </div>
       )}
 
+      {/* Versand-Pipeline (geplante Anfragen) */}
+      {scheduledRows.length > 0 && (
+        <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+          <div className="p-4 sm:p-5 border-b border-gray-100">
+            <div className="flex items-center gap-2">
+              <CalendarClock className="h-5 w-5 text-primary" />
+              <div>
+                <h3 className="font-semibold text-gray-900">Geplanter Versand</h3>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Diese Anfragen liegen in der Pipeline und werden am jeweiligen Tag morgens um 8 Uhr versendet.
+                </p>
+              </div>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-gray-100 text-sm">
+              <thead className="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
+                <tr>
+                  <th className="px-4 py-3">Versand am</th>
+                  <th className="px-4 py-3">Teilnehmer</th>
+                  <th className="px-4 py-3">Dozent</th>
+                  <th className="px-4 py-3">Rechtsgebiet</th>
+                  <th className="px-4 py-3 text-right">Aktionen</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {scheduledRows.map((r) => {
+                  const overdue = r.scheduled_for ? new Date(r.scheduled_for).getTime() < Date.now() : false;
+                  return (
+                    <tr key={r.id}>
+                      <td className="px-4 py-3">
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${
+                          overdue ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'
+                        }`}>
+                          <CalendarClock className="h-3.5 w-3.5" />
+                          {r.scheduled_for
+                            ? new Date(r.scheduled_for).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })
+                            : '–'}
+                          {overdue && ' · überfällig'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-gray-900">
+                        {[r.teilnehmer_name, r.teilnehmer_tn_nummer].filter(Boolean).join(' · ') || '–'}
+                      </td>
+                      <td className="px-4 py-3 text-gray-900">{dozentNameMap[r.dozent_id || ''] || '–'}</td>
+                      <td className="px-4 py-3 text-gray-600">{r.rechtsgebiet}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => startEdit(r)}
+                            title="Ändern"
+                            className="p-1.5 rounded-md text-gray-400 hover:text-primary hover:bg-gray-50"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete([r])}
+                            title="Geplante Anfrage löschen"
+                            className="p-1.5 rounded-md text-gray-400 hover:text-red-600 hover:bg-red-50"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* Ampel-Liste */}
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
         <div className="p-4 sm:p-5 border-b border-gray-100 flex items-center justify-between gap-4">
@@ -859,7 +1019,7 @@ export function Nachbuchungen() {
 
         {loading ? (
           <div className="p-6 text-center text-gray-500">Lädt…</div>
-        ) : rows.length === 0 ? (
+        ) : groupedRows.length === 0 ? (
           <div className="p-6 text-center text-gray-500">Noch keine Anfragen gesendet.</div>
         ) : (
           <div className="overflow-x-auto">

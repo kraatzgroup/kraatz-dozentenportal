@@ -409,6 +409,11 @@ verify_jwt = false
 enabled = true
 verify_jwt = false
 
+# Wird von pg_cron (täglich 08:00 Europe/Berlin) ohne JWT aufgerufen
+[functions.nachbuchung-versand]
+enabled = true
+verify_jwt = false
+
 [functions.nachbuchung-zustande]
 enabled = true
 verify_jwt = true

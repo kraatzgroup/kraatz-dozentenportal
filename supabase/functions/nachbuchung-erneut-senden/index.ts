@@ -111,6 +111,7 @@ Deno.serve(async (req) => {
         token_hash: tokenHash,
         expires_at: expiresAt,
         sent_at: new Date().toISOString(),
+        status: 'ausstehend',
       })
       .eq('id', id);
     if (updateError) throw updateError;

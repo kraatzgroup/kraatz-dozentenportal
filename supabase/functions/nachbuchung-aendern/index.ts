@@ -63,6 +63,7 @@ Deno.serve(async (req) => {
     const dozentId = body?.dozent_id as string | undefined;
     const rechtsgebiet = body?.rechtsgebiet as string | undefined;
     const dozentEmail = (body?.dozent_email as string | undefined)?.trim();
+    const scheduledForRaw = (body?.scheduled_for as string | undefined)?.trim();
 
     if (!id || !dozentId || !rechtsgebiet) {
       return json({ error: 'id, dozent_id und rechtsgebiet sind erforderlich' }, 400);
@@ -73,10 +74,23 @@ Deno.serve(async (req) => {
 
     const { data: existing } = await supabase
       .from('nachbuchungen')
-      .select('id')
+      .select('id, status')
       .eq('id', id)
       .maybeSingle();
     if (!existing) return json({ error: 'Anfrage nicht gefunden' }, 404);
+
+    // Optional: Versandtermin einer geplanten Anfrage ändern
+    let scheduledForUpdate: string | undefined;
+    if (scheduledForRaw) {
+      const parsed = new Date(scheduledForRaw);
+      if (Number.isNaN(parsed.getTime())) {
+        return json({ error: 'Ungültiges Versanddatum (scheduled_for)' }, 400);
+      }
+      if (existing.status !== 'geplant') {
+        return json({ error: 'Versandtermin kann nur für geplante Anfragen geändert werden' }, 400);
+      }
+      scheduledForUpdate = parsed.toISOString();
+    }
 
     let finalTeilnehmerId: string | null = null;
     let finalTeilnehmerName = teilnehmerName || '';
@@ -132,6 +146,7 @@ Deno.serve(async (req) => {
         teilnehmer_tn_nummer: finalTeilnehmerTn,
         dozent_id: dozentId,
         rechtsgebiet,
+        ...(scheduledForUpdate !== undefined ? { scheduled_for: scheduledForUpdate } : {}),
       })
       .eq('id', id);
     if (updateError) throw updateError;
