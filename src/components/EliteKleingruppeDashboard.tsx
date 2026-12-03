@@ -1698,7 +1698,7 @@ export function EliteKleingruppeDashboard() {
                         if (currentMilestone === null || completedFeedbackMilestones.includes(currentMilestone)) return null;
                         return (
                           <button
-                            onClick={() => navigate(`/feedback-elite-${currentMilestone}`)}
+                            onClick={() => navigate(`/feedback-elite/${currentMilestone}`)}
                             className="w-full mt-4 mb-10 px-4 py-3 bg-primary text-white rounded-lg hover:bg-primary/80 transition-colors font-medium flex items-center justify-center gap-2"
                           >
                             <HelpCircle className="w-5 h-5" />
@@ -1724,7 +1724,7 @@ export function EliteKleingruppeDashboard() {
                               style={{ left: `${milestone}%` }}
                             >
                               <button
-                                onClick={() => clickable ? navigate(`/feedback-elite-${milestone}`) : undefined}
+                                onClick={() => clickable ? navigate(`/feedback-elite/${milestone}`) : undefined}
                                 className={`w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all duration-300 ${
                                   completed
                                     ? 'bg-green-500 border-green-500 shadow-lg'
