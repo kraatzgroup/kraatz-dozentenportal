@@ -214,7 +214,9 @@ function App() {
           {/* ─── Common routes (any authenticated user) ───────────────────── */}
           <Route path="/messages" element={<RoleGuard requireAuthOnly><Chat /></RoleGuard>} />
           <Route path="/settings" element={<RoleGuard requireAuthOnly><Settings /></RoleGuard>} />
-          <Route path="/feedback-elite-25" element={<RoleGuard requireAuthOnly><TypeformSurvey /></RoleGuard>} />
+          <Route path="/feedback-elite/:milestone" element={<RoleGuard requireAuthOnly><TypeformSurvey /></RoleGuard>} />
+          {/* Legacy redirect for the old 25%-only route */}
+          <Route path="/feedback-elite-25" element={<Navigate to="/feedback-elite/25" replace />} />
 
           {/* ─── Dozenten-Ordner routes ───────────────────────────────────── */}
           <Route path="/rechnungen/:id" element={<RoleGuard requireAuthOnly><DozentenRechnungen /></RoleGuard>} />

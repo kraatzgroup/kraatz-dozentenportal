@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { ChevronRight, ChevronLeft } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useAuthStore } from '../store/authStore';
 import { Logo } from './Logo';
@@ -208,13 +208,76 @@ const questions: Question[] = [
 
 export const TypeformSurvey = () => {
   const navigate = useNavigate();
+  const { milestone: milestoneParam } = useParams();
+  const milestone = ['25', '50', '75'].includes(milestoneParam || '') ? Number(milestoneParam) : 25;
+  const ordinal = milestone === 25 ? 'erstes' : milestone === 50 ? 'zweites' : 'drittes';
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [formData, setFormData] = useState<FormData>({});
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [showIntro, setShowIntro] = useState(true);
-  const { fullName } = useAuthStore();
+  const [alreadySubmitted, setAlreadySubmitted] = useState(false);
+  const [checkingSubmission, setCheckingSubmission] = useState(true);
+  const [courseProgress, setCourseProgress] = useState<number | null>(null);
+  const [progressLoaded, setProgressLoaded] = useState(false);
+  const { fullName, user } = useAuthStore();
+
+  // Determine the milestone that matches the participant's current progress.
+  const currentMilestone = courseProgress === null
+    ? null
+    : courseProgress >= 75 ? 75 : courseProgress >= 50 ? 50 : courseProgress >= 25 ? 25 : null;
+  const isCorrectMilestone = courseProgress === null || currentMilestone === milestone;
+
+  // Load the participant's course progress to gate the correct milestone.
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data: teilnehmer } = await supabase
+          .from('teilnehmer')
+          .select('elite_kleingruppe_id')
+          .eq('profile_id', user.id)
+          .maybeSingle();
+        let query = supabase
+          .from('elite_kleingruppe_releases')
+          .select('release_date, unit_type')
+          .order('release_date', { ascending: true });
+        if (teilnehmer?.elite_kleingruppe_id) {
+          query = query.eq('elite_kleingruppe_id', teilnehmer.elite_kleingruppe_id);
+        }
+        const { data: releases } = await query;
+        if (cancelled) return;
+        if (releases) {
+          const today = new Date();
+          today.setHours(0, 0, 0, 0);
+          const total = releases.filter(r => r.unit_type).length;
+          const done = releases.filter(r => {
+            const d = new Date(r.release_date);
+            d.setHours(0, 0, 0, 0);
+            return d <= today && r.unit_type;
+          }).length;
+          setCourseProgress(total > 0 ? (done / total) * 100 : 0);
+        }
+      } catch {
+        // Ignore – fall back to allowing the survey if progress can't be loaded.
+      } finally {
+        if (!cancelled) setProgressLoaded(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [user]);
+
+  // Redirect to the milestone matching the participant's current progress.
+  useEffect(() => {
+    if (!progressLoaded || courseProgress === null) return;
+    if (currentMilestone === null) {
+      navigate('/dashboard?tab=dashboard', { replace: true });
+    } else if (currentMilestone !== milestone) {
+      navigate(`/feedback-elite/${currentMilestone}`, { replace: true });
+    }
+  }, [progressLoaded, courseProgress, currentMilestone, milestone, navigate]);
 
   // Pre-fill name fields if user is logged in
   useEffect(() => {
@@ -253,6 +316,31 @@ export const TypeformSurvey = () => {
     }
   }, [fullName]);
 
+  // Check whether this user already submitted feedback for this milestone
+  useEffect(() => {
+    if (!user) {
+      setCheckingSubmission(false);
+      return;
+    }
+    setCheckingSubmission(true);
+    let cancelled = false;
+    supabase
+      .from('feedback_responses')
+      .select('id')
+      .eq('user_id', user.id)
+      .eq('milestone', milestone)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (cancelled) return;
+        setAlreadySubmitted(!!data);
+        setCheckingSubmission(false);
+      })
+      .catch(() => {
+        if (!cancelled) setCheckingSubmission(false);
+      });
+    return () => { cancelled = true; };
+  }, [user, milestone]);
+
   // Get visible questions based on branching logic
   const getVisibleQuestions = () => {
     return questions.filter(q => !q.showIf || q.showIf(formData));
@@ -269,6 +357,8 @@ export const TypeformSurvey = () => {
       const { error } = await supabase
         .from('feedback_responses')
         .insert({
+          user_id: user?.id || null,
+          milestone,
           q1_first_name: formData['1_first'] || null,
           q1_last_name: formData['1_last'] || null,
           q2_source: formData['2'] || null,
@@ -330,6 +420,55 @@ export const TypeformSurvey = () => {
     ? formData[currentQ.id]?.length > 0
     : true;
 
+  if (!progressLoaded || !isCorrectMilestone || checkingSubmission) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl shadow-2xl p-8 md:p-12 max-w-2xl w-full text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
+          <h2 className="text-2xl font-bold text-gray-800 mb-2">Wird geladen...</h2>
+        </div>
+      </div>
+    );
+  }
+
+  if (alreadySubmitted) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl shadow-2xl p-8 md:p-12 max-w-2xl w-full text-center">
+          <div className="flex justify-between items-center mb-6">
+            <div className="flex-1"></div>
+            <div className="flex-1 flex justify-center">
+              <Logo />
+            </div>
+            <div className="flex-1 flex justify-end">
+              <button
+                onClick={() => navigate('/dashboard?tab=dashboard')}
+                className="text-sm text-gray-600 hover:text-gray-900 transition-colors"
+              >
+                Zurück zum Portal
+              </button>
+            </div>
+          </div>
+          <div className="mb-6">
+            <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
+              <svg className="w-10 h-10 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+              </svg>
+            </div>
+            <h2 className="text-3xl font-bold text-gray-800 mb-2">Feedback bereits abgegeben</h2>
+            <p className="text-gray-600">Sie haben für den Meilenstein {milestone} % der Elite Kleingruppe bereits Feedback abgegeben. Vielen Dank!</p>
+          </div>
+          <button
+            onClick={() => navigate('/dashboard?tab=dashboard')}
+            className="mt-6 px-6 py-3 bg-primary text-white rounded-lg hover:bg-primary/80 transition-colors font-medium"
+          >
+            Zurück zum Portal
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (showIntro) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-4">
@@ -352,7 +491,7 @@ export const TypeformSurvey = () => {
           <div className="mb-6">
             <h2 className="text-3xl font-bold text-gray-800 mb-4">Feedback zur Elite Kleingruppe</h2>
             <p className="text-gray-600 text-lg leading-relaxed">
-              Es ist Zeit für Ihr erstes Feedback, 25 % der Elite Kleingruppe sind bereits um. Ihr Feedback wird vertraulich behandelt und dient uns zu internen Anpassungen und dem Qualitätsmanagement.
+              Es ist Zeit für Ihr {ordinal} Feedback, {milestone} % der Elite Kleingruppe sind bereits um. Ihr Feedback wird vertraulich behandelt und dient uns zu internen Anpassungen und dem Qualitätsmanagement.
             </p>
           </div>
           <button

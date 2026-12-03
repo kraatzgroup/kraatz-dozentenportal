@@ -139,6 +139,7 @@ export function EliteKleingruppeDashboard() {
   const [calendarYear, setCalendarYear] = useState(new Date().getFullYear());
   const [allReleases, setAllReleases] = useState<ScheduledRelease[]>([]);
   const [releases, setReleases] = useState<ScheduledRelease[]>([]);
+  const [completedFeedbackMilestones, setCompletedFeedbackMilestones] = useState<number[]>([]);
   const [materials, setMaterials] = useState<TeachingMaterial[]>([]);
   const [folders, setFolders] = useState<MaterialFolder[]>([]);
   const [klausuren, setKlausuren] = useState<Klausur[]>([]);
@@ -249,6 +250,21 @@ export function EliteKleingruppeDashboard() {
     fetchZoomLinks();
     fetchUnreadCount();
     fetchSupportContent();
+
+    // Load which feedback milestones this user already completed
+    if (user) {
+      supabase
+        .from('feedback_responses')
+        .select('milestone')
+        .eq('user_id', user.id)
+        .then(({ data }) => {
+          if (data) {
+            setCompletedFeedbackMilestones(
+              data.map(r => r.milestone).filter((m): m is number => typeof m === 'number')
+            );
+          }
+        });
+    }
 
     // Fetch elite kleingruppe membership
     if (user) {
@@ -1666,6 +1682,7 @@ export function EliteKleingruppeDashboard() {
                   
                   const totalReleases = allReleases.filter(r => r.unit_type).length;
                   const progress = totalReleases > 0 ? (completedReleases.length / totalReleases) * 100 : 0;
+                  const currentMilestone = progress >= 75 ? 75 : progress >= 50 ? 50 : progress >= 25 ? 25 : null;
 
                   return (
                     <div className="mb-6">
@@ -1676,16 +1693,19 @@ export function EliteKleingruppeDashboard() {
                         </span>
                       </div>
 
-                      {/* Feedback Button - appears when progress >= 25% */}
-                      {progress >= 25 && (
-                        <button
-                          onClick={() => navigate('/feedback-elite-25')}
-                          className="w-full mt-4 px-4 py-3 bg-primary text-white rounded-lg hover:bg-primary/80 transition-colors font-medium flex items-center justify-center gap-2"
-                        >
-                          <HelpCircle className="w-5 h-5" />
-                          Feedback zur Elite Kleingruppe geben
-                        </button>
-                      )}
+                      {/* Feedback Button - navigates to the milestone matching the current progress */}
+                      {(() => {
+                        if (currentMilestone === null || completedFeedbackMilestones.includes(currentMilestone)) return null;
+                        return (
+                          <button
+                            onClick={() => navigate(`/feedback-elite-${currentMilestone}`)}
+                            className="w-full mt-4 mb-10 px-4 py-3 bg-primary text-white rounded-lg hover:bg-primary/80 transition-colors font-medium flex items-center justify-center gap-2"
+                          >
+                            <HelpCircle className="w-5 h-5" />
+                            Feedback zur Elite Kleingruppe geben
+                          </button>
+                        );
+                      })()}
                       <div className="relative w-full bg-gray-200 rounded-full h-4">
                         <div 
                           className="bg-gradient-to-r from-primary to-blue-500 h-4 rounded-full transition-all duration-500"
@@ -1693,34 +1713,41 @@ export function EliteKleingruppeDashboard() {
                         />
                         
                         {/* Milestone markers */}
-                        {[25, 50, 75].map(milestone => (
-                          <div
-                            key={milestone}
-                            className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2"
-                            style={{ left: `${milestone}%` }}
-                          >
-                            <button
-                              onClick={() => milestone === 25 && progress >= 25 ? navigate('/feedback-elite-25') : undefined}
-                              className={`w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all duration-300 ${
-                                progress >= milestone
-                                  ? 'bg-primary border-primary shadow-lg'
-                                  : 'bg-white border-gray-300'
-                              } ${milestone === 25 && progress >= 25 ? 'cursor-pointer hover:scale-110' : 'cursor-default'}`}
-                              title={milestone === 25 && progress >= 25 ? 'Feedback geben' : undefined}
+                        {[25, 50, 75].map(milestone => {
+                          const reached = progress >= milestone;
+                          const completed = completedFeedbackMilestones.includes(milestone);
+                          const clickable = milestone === currentMilestone && !completed;
+                          return (
+                            <div
+                              key={milestone}
+                              className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2"
+                              style={{ left: `${milestone}%` }}
                             >
-                              {progress >= milestone ? (
-                                <CheckCircle className="w-3.5 h-3.5 text-white" />
-                              ) : (
-                                <div className="w-2 h-2 rounded-full bg-gray-300" />
-                              )}
-                            </button>
-                            <div className={`absolute top-7 left-1/2 -translate-x-1/2 text-xs font-medium whitespace-nowrap transition-colors ${
-                              progress >= milestone ? 'text-primary' : 'text-gray-400'
-                            }`}>
-                              {milestone}%
+                              <button
+                                onClick={() => clickable ? navigate(`/feedback-elite-${milestone}`) : undefined}
+                                className={`w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all duration-300 ${
+                                  completed
+                                    ? 'bg-green-500 border-green-500 shadow-lg'
+                                    : reached
+                                      ? 'bg-primary border-primary shadow-lg'
+                                      : 'bg-white border-gray-300'
+                                } ${clickable ? 'cursor-pointer hover:scale-110' : 'cursor-default'}`}
+                                title={completed ? 'Feedback abgegeben' : clickable ? 'Feedback geben' : undefined}
+                              >
+                                {reached ? (
+                                  <CheckCircle className="w-3.5 h-3.5 text-white" />
+                                ) : (
+                                  <div className="w-2 h-2 rounded-full bg-gray-300" />
+                                )}
+                              </button>
+                              <div className={`absolute top-7 left-1/2 -translate-x-1/2 text-xs font-medium whitespace-nowrap transition-colors ${
+                                completed ? 'text-green-600' : reached ? 'text-primary' : 'text-gray-400'
+                              }`}>
+                                {milestone}%
+                              </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                       <p className="text-xs text-gray-500 mt-8">
                         {completedReleases.length} von {totalReleases} Einheiten absolviert

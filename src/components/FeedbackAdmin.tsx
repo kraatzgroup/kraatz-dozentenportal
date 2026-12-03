@@ -9,6 +9,7 @@ import { useChatStore } from '../store/chatStore';
 interface FeedbackResponse {
   id: string;
   created_at: string;
+  milestone: number | null;
   q1_first_name: string | null;
   q1_last_name: string | null;
   q2_source: string | null;
@@ -149,6 +150,7 @@ export const FeedbackAdmin = () => {
   const exportToCSV = () => {
     const headers = [
       'Datum',
+      'Meilenstein',
       'Vorname',
       'Nachname',
       'Quelle',
@@ -180,6 +182,7 @@ export const FeedbackAdmin = () => {
 
     const rows = feedbackResponses.map(r => [
       new Date(r.created_at).toLocaleDateString('de-DE'),
+      r.milestone ? `${r.milestone}%` : '',
       r.q1_first_name || '',
       r.q1_last_name || '',
       r.q2_source || '',
@@ -392,6 +395,11 @@ export const FeedbackAdmin = () => {
                               <Calendar className="w-4 h-4" />
                               {new Date(response.created_at).toLocaleDateString('de-DE')} um{' '}
                               {new Date(response.created_at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}
+                              {response.milestone && (
+                                <span className="ml-2 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-medium">
+                                  {response.milestone}% Meilenstein
+                                </span>
+                              )}
                             </div>
                             <button
                               onClick={() => deleteResponse(response.id)}
