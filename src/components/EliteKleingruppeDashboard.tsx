@@ -1333,7 +1333,7 @@ export function EliteKleingruppeDashboard() {
               return (
                 <button
                   onClick={() => navigate(`/feedback-elite/${current}`)}
-                  className="mt-4 w-full flex items-center justify-center gap-2 rounded-xl border-2 border-white bg-white/50 px-4 py-3 text-sm font-semibold text-white shadow hover:bg-white hover:text-[#2e83c2] transition-colors"
+                  className="mt-4 w-full flex items-center justify-center gap-2 rounded-xl border-2 border-white bg-white/20 px-4 py-3 text-sm font-semibold text-white shadow hover:bg-white hover:text-[#2e83c2] transition-colors"
                 >
                   <HelpCircle className="h-5 w-5 shrink-0" />
                   Dein ehrliches Feedback ist gefragt – hier klicken, um es auszufüllen.
