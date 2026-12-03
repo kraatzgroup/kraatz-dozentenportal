@@ -227,7 +227,7 @@ export const TypeformSurvey = () => {
   const currentMilestone = courseProgress === null
     ? null
     : courseProgress >= 75 ? 75 : courseProgress >= 50 ? 50 : courseProgress >= 25 ? 25 : null;
-  const isCorrectMilestone = courseProgress === null || currentMilestone === milestone;
+  const isCorrectMilestone = currentMilestone === null || currentMilestone === milestone;
 
   // Load the participant's course progress to gate the correct milestone.
   useEffect(() => {
@@ -272,9 +272,7 @@ export const TypeformSurvey = () => {
   // Redirect to the milestone matching the participant's current progress.
   useEffect(() => {
     if (!progressLoaded || courseProgress === null) return;
-    if (currentMilestone === null) {
-      navigate('/dashboard?tab=dashboard', { replace: true });
-    } else if (currentMilestone !== milestone) {
+    if (currentMilestone !== null && currentMilestone !== milestone) {
       navigate(`/feedback-elite/${currentMilestone}`, { replace: true });
     }
   }, [progressLoaded, courseProgress, currentMilestone, milestone, navigate]);
