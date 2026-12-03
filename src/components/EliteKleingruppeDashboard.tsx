@@ -1318,6 +1318,28 @@ export function EliteKleingruppeDashboard() {
           <div className="bg-[#2e83c2] rounded-2xl p-4 sm:p-6 text-white shadow-lg">
             <h2 className="text-xl sm:text-2xl font-bold">Willkommen zurück{firstName ? `, ${firstName}` : ''}!</h2>
             <p className="text-white/80 mt-1">Dein Weg zum Examen – Schritt für Schritt zum Erfolg.</p>
+            {(() => {
+              const today = new Date();
+              today.setHours(0, 0, 0, 0);
+              const total = allReleases.filter(r => r.unit_type).length;
+              const done = allReleases.filter(r => {
+                const d = new Date(r.release_date);
+                d.setHours(0, 0, 0, 0);
+                return d <= today && r.unit_type;
+              }).length;
+              const p = total > 0 ? (done / total) * 100 : 0;
+              const current = p >= 75 ? 75 : p >= 50 ? 50 : p >= 25 ? 25 : null;
+              if (current === null || completedFeedbackMilestones.includes(current)) return null;
+              return (
+                <button
+                  onClick={() => navigate(`/feedback-elite/${current}`)}
+                  className="mt-4 w-full flex items-center justify-center gap-2 rounded-xl bg-white/95 px-4 py-3 text-sm font-semibold text-[#2e83c2] shadow hover:bg-white transition-colors"
+                >
+                  <HelpCircle className="h-5 w-5 shrink-0" />
+                  Dein ehrliches Feedback ist gefragt – hier klicken, um es auszufüllen.
+                </button>
+              );
+            })()}
           </div>
         </div>
       </div>
