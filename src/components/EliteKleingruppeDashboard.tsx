@@ -1345,23 +1345,24 @@ export function EliteKleingruppeDashboard() {
               const current = p >= 75 ? 75 : p >= 50 ? 50 : p >= 25 ? 25 : null;
               if (current === null || completedFeedbackMilestones.includes(current) || dismissedFeedbackBanners.includes(current)) return null;
               return (
-                <div className="mt-4 flex items-center gap-2">
-                  <button
-                    onClick={() => navigate(`/feedback-elite/${current}`)}
-                    className="flex-1 flex items-center justify-center gap-2 rounded-xl border-2 border-white bg-white/20 px-4 py-3 text-sm font-semibold text-white shadow hover:bg-white hover:text-[#2e83c2] transition-colors"
-                  >
+                <button
+                  onClick={() => navigate(`/feedback-elite/${current}`)}
+                  className="mt-4 w-full flex items-center justify-between gap-3 rounded-xl border-2 border-white bg-white/20 px-4 py-3 text-sm font-semibold text-white shadow hover:bg-white hover:text-[#2e83c2] transition-colors"
+                >
+                  <span className="flex items-center gap-2">
                     <HelpCircle className="h-5 w-5 shrink-0" />
                     Dein ehrliches Feedback ist gefragt – hier klicken, um es auszufüllen.
-                  </button>
-                  <button
-                    onClick={() => dismissFeedbackBanner(current)}
-                    className="shrink-0 rounded-full p-2 text-white/80 hover:text-white hover:bg-white/10 transition-colors"
-                    title="Hinweis ausblenden"
+                  </span>
+                  <span
+                    onClick={(e) => { e.stopPropagation(); dismissFeedbackBanner(current); }}
+                    className="shrink-0 rounded-full p-1 hover:bg-white/20 transition-colors"
+                    role="button"
                     aria-label="Hinweis ausblenden"
+                    title="Hinweis ausblenden"
                   >
                     <X className="h-5 w-5" />
-                  </button>
-                </div>
+                  </span>
+                </button>
               );
             })()}
           </div>
