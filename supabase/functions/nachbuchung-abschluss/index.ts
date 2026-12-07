@@ -55,7 +55,7 @@ Deno.serve(async (req) => {
 
     const { data: row } = await supabase
       .from('nachbuchungen')
-      .select('id, teilnehmer_name, teilnehmer_tn_nummer, dozent_id, rechtsgebiet, nachbuchung_zustande, nachbuchung_stunden, nachbuchung_provision')
+      .select('id, teilnehmer_name, teilnehmer_tn_nummer, dozent_id, rechtsgebiet, nachbuchung_zustande, nachbuchung_stunden')
       .eq('id', id)
       .maybeSingle();
 
@@ -77,6 +77,8 @@ Deno.serve(async (req) => {
 
     const teilnehmerLabel = [row.teilnehmer_name, row.teilnehmer_tn_nummer].filter(Boolean).join(' · ');
     const zustande = row.nachbuchung_zustande === true;
+    const hasStunden = typeof row.nachbuchung_stunden === 'number' && row.nachbuchung_stunden > 0;
+    const stundenText = hasStunden ? ` über <strong>${row.nachbuchung_stunden} Stunden</strong>` : '';
 
     const subject = zustande
       ? `Nachbuchung zustande gekommen – ${teilnehmerLabel}`
@@ -85,24 +87,19 @@ Deno.serve(async (req) => {
     const bodyText = zustande
       ? `
         <p style="color: #555; font-size: 16px; line-height: 1.6; margin-bottom: 25px;">
-          Gute Nachrichten: Für <strong>${teilnehmerLabel}</strong> im Fachgebiet
-          <strong>${row.rechtsgebiet}</strong> ist eine Nachbuchung von
-          <strong>${row.nachbuchung_stunden ?? '–'} Stunden</strong> zustande gekommen.
+          Vielen Dank für Ihre Mitwirkung im Nachbuchungsprozess.
         </p>
         <p style="color: #555; font-size: 16px; line-height: 1.6; margin-bottom: 25px;">
-          Sie können eine Pauschale in Form einer Provision in Höhe von
-          <strong>${row.nachbuchung_provision ?? '–'} €</strong> mit der nächsten Rechnung einreichen.
-        </p>
-        <p style="color: #555; font-size: 16px; line-height: 1.6; margin-bottom: 25px;">
-          Vielen Dank für Ihre Kooperation.
+          Für <strong>${teilnehmerLabel}</strong> im Fachgebiet
+          <strong>${row.rechtsgebiet}</strong> ist eine Nachbuchung${stundenText} zustande gekommen.
         </p>`
       : `
         <p style="color: #555; font-size: 16px; line-height: 1.6; margin-bottom: 25px;">
-          Für <strong>${teilnehmerLabel}</strong> im Fachgebiet
-          <strong>${row.rechtsgebiet}</strong> ist leider keine Nachbuchung zustande gekommen.
+          Vielen Dank für Ihre Mitwirkung im Nachbuchungsprozess.
         </p>
         <p style="color: #555; font-size: 16px; line-height: 1.6; margin-bottom: 25px;">
-          Vielen Dank für Ihre Kooperation.
+          Für <strong>${teilnehmerLabel}</strong> im Fachgebiet
+          <strong>${row.rechtsgebiet}</strong> ist keine Nachbuchung zustande gekommen.
         </p>`;
 
     const emailHtml = `

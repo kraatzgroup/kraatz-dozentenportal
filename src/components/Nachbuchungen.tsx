@@ -46,6 +46,22 @@ interface NachbuchungRow {
   nachbuchung_provision: number | null;
 }
 
+type ZustandeSelection = 'offen' | 'ja' | 'nein';
+
+interface ZustandeDraft {
+  selection: ZustandeSelection;
+  stunden: string;
+  provision: string;
+}
+
+function zustandeDraftFromRow(row: NachbuchungRow): ZustandeDraft {
+  return {
+    selection: row.nachbuchung_zustande === true ? 'ja' : row.nachbuchung_zustande === false ? 'nein' : 'offen',
+    stunden: row.nachbuchung_stunden != null ? String(row.nachbuchung_stunden) : '',
+    provision: row.nachbuchung_provision != null ? String(row.nachbuchung_provision) : '',
+  };
+}
+
 function splitName(full: string): { vorname: string; nachname: string } {
   const parts = full.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return { vorname: '', nachname: '' };
@@ -119,11 +135,9 @@ export function Nachbuchungen() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [resendRows, setResendRows] = useState<NachbuchungRow[] | null>(null);
   const [entrySelect, setEntrySelect] = useState<{ action: 'edit' | 'resend' | 'delete'; rows: NachbuchungRow[]; selectedId: string } | null>(null);
-  const [viewAnswerParticipantKey, setViewAnswerParticipantKey] = useState<string | null>(null);
-  const [viewAnswerRechtsgebiet, setViewAnswerRechtsgebiet] = useState('');
-  const [zustandeSelection, setZustandeSelection] = useState<'offen' | 'ja' | 'nein'>('offen');
-  const [zustandeStunden, setZustandeStunden] = useState('');
-  const [zustandeProvision, setZustandeProvision] = useState('');
+  const [viewAnswerRowIds, setViewAnswerRowIds] = useState<string[] | null>(null);
+  const [answerDrafts, setAnswerDrafts] = useState<Record<string, ZustandeDraft>>({});
+  const [savingAnswerId, setSavingAnswerId] = useState<string | null>(null);
 
   // Benachrichtigungs-Empfänger (nur Admin)
   const [notifyOpen, setNotifyOpen] = useState(false);
@@ -272,11 +286,21 @@ export function Nachbuchungen() {
 
   const dozentEmailInvalid = !!dozentId && (isPlaceholderEmail(dozentEmail) || dozentEmail.trim() === '');
 
-  const viewAnswerRows = viewAnswerParticipantKey
-    ? rows.filter((r) => r.status === 'beantwortet' && participantKey(r) === viewAnswerParticipantKey)
+  const viewAnswerRows = viewAnswerRowIds
+    ? viewAnswerRowIds
+        .map((id) => rows.find((r) => r.id === id))
+        .filter((r): r is NachbuchungRow => !!r)
     : [];
-  const viewAnswerRechtsgebiete = [...new Set(viewAnswerRows.map((r) => r.rechtsgebiet))];
-  const viewAnswerCurrent = viewAnswerRows.find((r) => r.rechtsgebiet === viewAnswerRechtsgebiet) || null;
+  const viewAnswerRechtsgebiete = [
+    ...RECHTSGEBIETE,
+    ...viewAnswerRows.map((r) => r.rechtsgebiet).filter((rg) => !RECHTSGEBIETE.includes(rg)),
+  ];
+  const viewAnswerColumns = viewAnswerRechtsgebiete
+    .map((rg) => ({ rechtsgebiet: rg, rows: viewAnswerRows.filter((r) => r.rechtsgebiet === rg) }))
+    .filter((col) => col.rows.length > 0);
+  const viewAnswerTeilnehmer = viewAnswerRows[0]
+    ? [viewAnswerRows[0].teilnehmer_name, viewAnswerRows[0].teilnehmer_tn_nummer].filter(Boolean).join(' · ')
+    : '';
 
   const activeRows = rows.filter((r) => r.nachbuchung_zustande === null && r.status !== 'geplant');
   const scheduledRows = rows
@@ -445,23 +469,48 @@ export function Nachbuchungen() {
     setEntrySelect(null);
   };
 
-  const saveZustande = async () => {
-    if (!viewAnswerCurrent) return;
-    const zustande = zustandeSelection === 'ja' ? true : zustandeSelection === 'nein' ? false : null;
+  const openAnswerModal = (rowsToView: NachbuchungRow[]) => {
+    const uniqueRows = rowsToView.filter((r, index) => rowsToView.findIndex((x) => x.id === r.id) === index);
+    setViewAnswerRowIds(uniqueRows.map((r) => r.id));
+    setAnswerDrafts(Object.fromEntries(uniqueRows.map((r) => [r.id, zustandeDraftFromRow(r)])));
+  };
+
+  const closeAnswerModal = () => {
+    setViewAnswerRowIds(null);
+    setAnswerDrafts({});
+  };
+
+  const updateAnswerDraft = (id: string, patch: Partial<ZustandeDraft>) => {
+    setAnswerDrafts((prev) => ({
+      ...prev,
+      [id]: {
+        selection: 'offen',
+        stunden: '',
+        provision: '',
+        ...prev[id],
+        ...patch,
+      },
+    }));
+  };
+
+  const saveZustande = async (row: NachbuchungRow) => {
+    const draft = answerDrafts[row.id] || zustandeDraftFromRow(row);
+    const zustande = draft.selection === 'ja' ? true : draft.selection === 'nein' ? false : null;
+    setSavingAnswerId(row.id);
     try {
       const { error } = await supabase.functions.invoke('nachbuchung-zustande', {
         body: {
-          id: viewAnswerCurrent.id,
+          id: row.id,
           zustande,
-          stunden: zustandeStunden,
-          provision: zustandeProvision,
+          stunden: draft.stunden,
+          provision: draft.provision,
         },
       });
       if (error) throw error;
 
       if (zustande !== null) {
         const { error: abschlussError } = await supabase.functions.invoke('nachbuchung-abschluss', {
-          body: { id: viewAnswerCurrent.id },
+          body: { id: row.id },
         });
         if (abschlussError) console.error('Abschluss-Mail fehlgeschlagen:', abschlussError);
       }
@@ -471,17 +520,13 @@ export function Nachbuchungen() {
     } catch (err) {
       console.error(err);
       addToast('Fehler beim Speichern des Vermerks', 'error');
+    } finally {
+      setSavingAnswerId(null);
     }
   };
 
   const openAnswerForRow = (r: NachbuchungRow) => {
-    setViewAnswerParticipantKey(participantKey(r));
-    setViewAnswerRechtsgebiet(r.rechtsgebiet);
-    setZustandeSelection(
-      r.nachbuchung_zustande === true ? 'ja' : r.nachbuchung_zustande === false ? 'nein' : 'offen'
-    );
-    setZustandeStunden(r.nachbuchung_stunden != null ? String(r.nachbuchung_stunden) : '');
-    setZustandeProvision(r.nachbuchung_provision != null ? String(r.nachbuchung_provision) : '');
+    openAnswerModal(rows.filter((x) => x.status === 'beantwortet' && participantKey(x) === participantKey(r)));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -992,20 +1037,7 @@ export function Nachbuchungen() {
                         {anyAnswered ? (
                           <button
                             type="button"
-                            onClick={() => {
-                              setViewAnswerParticipantKey(participantKey(r0));
-                              const firstAnswered = gRows.find((r) => r.status === 'beantwortet');
-                              setViewAnswerRechtsgebiet(firstAnswered ? firstAnswered.rechtsgebiet : r0.rechtsgebiet);
-                              setZustandeSelection(
-                                firstAnswered?.nachbuchung_zustande === true
-                                  ? 'ja'
-                                  : firstAnswered?.nachbuchung_zustande === false
-                                    ? 'nein'
-                                    : 'offen'
-                              );
-                              setZustandeStunden(firstAnswered?.nachbuchung_stunden != null ? String(firstAnswered.nachbuchung_stunden) : '');
-                              setZustandeProvision(firstAnswered?.nachbuchung_provision != null ? String(firstAnswered.nachbuchung_provision) : '');
-                            }}
+                            onClick={() => openAnswerModal(gRows)}
                             title="Antwort ansehen"
                             className="group flex flex-col items-start"
                           >
@@ -1280,161 +1312,175 @@ export function Nachbuchungen() {
           </div>
         </div>
       )}
-    {viewAnswerCurrent && (
+      {viewAnswerRows.length > 0 && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="bg-white rounded-xl shadow-lg max-w-md w-full p-5">
-            <h4 className="font-semibold text-gray-900 mb-4">Antwort des Dozenten</h4>
-
-            {viewAnswerRechtsgebiete.length > 1 && (
-              <div className="mb-4">
-                <label className={labelClass}>Rechtsgebiet</label>
-                <select
-                  value={viewAnswerRechtsgebiet}
-                  onChange={(e) => {
-                    const rg = e.target.value;
-                    setViewAnswerRechtsgebiet(rg);
-                    const rowForRg = viewAnswerRows.find((r) => r.rechtsgebiet === rg);
-                    setZustandeSelection(
-                      rowForRg?.nachbuchung_zustande === true
-                        ? 'ja'
-                        : rowForRg?.nachbuchung_zustande === false
-                          ? 'nein'
-                          : 'offen'
-                    );
-                    setZustandeStunden(rowForRg?.nachbuchung_stunden != null ? String(rowForRg.nachbuchung_stunden) : '');
-                    setZustandeProvision(rowForRg?.nachbuchung_provision != null ? String(rowForRg.nachbuchung_provision) : '');
-                  }}
-                  className={inputClass}
-                >
-                  {viewAnswerRechtsgebiete.map((rg) => (
-                    <option key={rg} value={rg}>
-                      {rg}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <div className="space-y-2 text-sm mb-5">
-              <p>
-                <span className="text-gray-500">Teilnehmer:</span>{' '}
-                <span className="text-gray-900 font-medium">
-                  {[viewAnswerCurrent.teilnehmer_name, viewAnswerCurrent.teilnehmer_tn_nummer].filter(Boolean).join(' · ') || '–'}
-                </span>
+          <div className="bg-white rounded-xl shadow-lg w-full max-w-6xl max-h-[90vh] overflow-y-auto p-5">
+            <div className="mb-5">
+              <h4 className="font-semibold text-gray-900">Antworten der Dozenten</h4>
+              <p className="text-sm text-gray-500 mt-1">
+                Teilnehmer: <span className="text-gray-900 font-medium">{viewAnswerTeilnehmer || '–'}</span>
               </p>
-              <p>
-                <span className="text-gray-500">Dozent:</span>{' '}
-                <span className="text-gray-900 font-medium">{dozentNameMap[viewAnswerCurrent.dozent_id || ''] || '–'}</span>
-              </p>
-              <p>
-                <span className="text-gray-500">Rechtsgebiet:</span>{' '}
-                <span className="text-gray-900 font-medium">{viewAnswerCurrent.rechtsgebiet}</span>
-              </p>
-              <p>
-                <span className="text-gray-500">Nachbuchungsbedarf:</span>{' '}
-                <span className="text-gray-900 font-medium">{viewAnswerCurrent.antwort_bedarf ? 'Ja' : 'Nein'}</span>
-              </p>
-              {viewAnswerCurrent.antwort_bedarf && viewAnswerCurrent.antwort_stunden !== null && (
-                <p>
-                  <span className="text-gray-500">Zusatzstunden:</span>{' '}
-                  <span className="text-gray-900 font-medium">{viewAnswerCurrent.antwort_stunden}</span>
-                </p>
-              )}
-              {viewAnswerCurrent.antwort_bedarf && viewAnswerCurrent.antwort_erreichbar && (
-                <p>
-                  <span className="text-gray-500">Erreichbarkeit:</span>{' '}
-                  <span className="text-gray-900 font-medium">{viewAnswerCurrent.antwort_erreichbar}</span>
-                </p>
-              )}
-              {viewAnswerCurrent.antwort_bedarf && viewAnswerCurrent.antwort_grund_lernziel && (
-                <div>
-                  <span className="text-gray-500">Grund / Lernziel:</span>
-                  <p className="text-gray-900 mt-1 whitespace-pre-wrap">{viewAnswerCurrent.antwort_grund_lernziel}</p>
-                </div>
-              )}
-              {viewAnswerCurrent.antwort_notiz && (
-                <div>
-                  <span className="text-gray-500">Notiz:</span>
-                  <p className="text-gray-900 mt-1 whitespace-pre-wrap">{viewAnswerCurrent.antwort_notiz}</p>
-                </div>
-              )}
             </div>
 
-            <div className="border-t border-gray-100 pt-4 mt-2">
-              <span className={labelClass}>Nachbuchung zustande gekommen?</span>
-              <div className="grid grid-cols-3 gap-2 mb-3">
-                {(
-                  [
-                    { value: 'offen', label: 'Offen' },
-                    { value: 'nein', label: 'Nein' },
-                    { value: 'ja', label: 'Ja' },
-                  ] as { value: 'offen' | 'ja' | 'nein'; label: string }[]
-                ).map((o) => (
-                  <label
-                    key={o.value}
-                    className={`flex items-center gap-2 px-3 py-2 border rounded-md cursor-pointer text-sm transition-colors ${
-                      zustandeSelection === o.value
-                        ? 'border-primary bg-primary/5 text-primary'
-                        : 'border-gray-300 text-gray-700 hover:bg-gray-50'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="zustande"
-                      value={o.value}
-                      checked={zustandeSelection === o.value}
-                      onChange={() => setZustandeSelection(o.value)}
-                      className="h-4 w-4 text-primary focus:ring-primary"
-                    />
-                    {o.label}
-                  </label>
-                ))}
-              </div>
-
-              {zustandeSelection === 'ja' && (
-                <div className="grid grid-cols-2 gap-3 mb-3">
-                  <div>
-                    <label className={labelClass}>Stunden</label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={zustandeStunden}
-                      onChange={(e) => setZustandeStunden(e.target.value)}
-                      placeholder="z. B. 10"
-                      className={inputClass}
-                    />
+            <div className={`grid grid-cols-1 gap-5 ${
+              viewAnswerColumns.length >= 3 ? 'lg:grid-cols-3' : viewAnswerColumns.length === 2 ? 'lg:grid-cols-2' : ''
+            }`}>
+              {viewAnswerColumns.map((col) => (
+                <div key={col.rechtsgebiet} className="border border-gray-300 rounded-lg self-start overflow-hidden shadow-sm">
+                  <div className="px-4 py-3 bg-gray-50 border-b border-gray-200 flex items-center justify-between gap-3">
+                    <h5 className="font-semibold text-gray-900">{col.rechtsgebiet}</h5>
+                    <span className="text-xs text-gray-500">
+                      {col.rows.length === 1 ? '1 Anfrage' : `${col.rows.length} Anfragen`}
+                    </span>
                   </div>
-                  <div>
-                    <label className={labelClass}>Provision (€)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={zustandeProvision}
-                      onChange={(e) => setZustandeProvision(e.target.value)}
-                      placeholder="z. B. 150"
-                      className={inputClass}
-                    />
+
+                  <div className="bg-gray-50 p-3 space-y-3">
+                    {col.rows.map((row) => {
+                      const draft = answerDrafts[row.id] || zustandeDraftFromRow(row);
+                      const answered = row.status === 'beantwortet';
+                      const saving = savingAnswerId === row.id;
+                      const rowTone = answered
+                        ? 'border-green-200 border-l-green-500 bg-green-50/70'
+                        : row.status === 'geplant'
+                          ? 'border-blue-200 border-l-blue-500 bg-blue-50/70'
+                          : 'border-amber-200 border-l-amber-500 bg-amber-50/80';
+
+                      return (
+                        <div key={row.id} className={`rounded-lg border border-l-4 p-4 shadow-sm ${rowTone}`}>
+                          <div className="flex items-start justify-between gap-3 mb-3">
+                            <div>
+                              <div className="text-xs text-gray-500">Dozent</div>
+                              <div className="text-sm font-medium text-gray-900">
+                                {dozentNameMap[row.dozent_id || ''] || '–'}
+                              </div>
+                              <div className="text-xs text-gray-500 mt-1">
+                                Rechtsgebiet: <span className="text-gray-700 font-medium">{row.rechtsgebiet}</span>
+                              </div>
+                            </div>
+                            <span className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold shadow-sm ${
+                              answered
+                                ? 'bg-green-600 text-white'
+                                : row.status === 'geplant'
+                                  ? 'bg-blue-600 text-white'
+                                  : 'bg-amber-500 text-white'
+                            }`}>
+                              {answered ? 'Beantwortet' : row.status === 'geplant' ? 'Geplant' : 'Ausstehend'}
+                            </span>
+                          </div>
+
+                          {answered ? (
+                            <>
+                              <div className="space-y-2 text-sm mb-4 rounded-md border border-green-200 bg-white/90 p-3 shadow-sm">
+                                <p>
+                                  <span className="text-gray-500">Nachbuchungsbedarf:</span>{' '}
+                                  <span className="text-gray-900 font-medium">{row.antwort_bedarf ? 'Ja' : 'Nein'}</span>
+                                </p>
+                                {row.antwort_bedarf && row.antwort_stunden !== null && (
+                                  <p>
+                                    <span className="text-gray-500">Zusatzstunden:</span>{' '}
+                                    <span className="text-gray-900 font-medium">{row.antwort_stunden}</span>
+                                  </p>
+                                )}
+                                {row.antwort_bedarf && row.antwort_erreichbar && (
+                                  <p>
+                                    <span className="text-gray-500">Erreichbarkeit:</span>{' '}
+                                    <span className="text-gray-900 font-medium">{row.antwort_erreichbar}</span>
+                                  </p>
+                                )}
+                                {row.antwort_bedarf && row.antwort_grund_lernziel && (
+                                  <div>
+                                    <span className="text-gray-500">Grund / Lernziel:</span>
+                                    <p className="text-gray-900 mt-1 whitespace-pre-wrap">{row.antwort_grund_lernziel}</p>
+                                  </div>
+                                )}
+                                {row.antwort_notiz && (
+                                  <div>
+                                    <span className="text-gray-500">Notiz:</span>
+                                    <p className="text-gray-900 mt-1 whitespace-pre-wrap">{row.antwort_notiz}</p>
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="rounded-md border border-gray-200 bg-white p-3 shadow-sm">
+                                <span className={labelClass}>Nachbuchung zustande gekommen?</span>
+                                <div className="grid grid-cols-3 gap-2 mb-3">
+                                  {(
+                                    [
+                                      { value: 'offen', label: 'Offen' },
+                                      { value: 'nein', label: 'Nein' },
+                                      { value: 'ja', label: 'Ja' },
+                                    ] as { value: ZustandeSelection; label: string }[]
+                                  ).map((o) => (
+                                    <label
+                                      key={o.value}
+                                      className={`flex items-center gap-2 px-3 py-2 border rounded-md cursor-pointer text-sm transition-colors ${
+                                        draft.selection === o.value
+                                          ? 'border-primary bg-primary/5 text-primary'
+                                          : 'border-gray-300 text-gray-700 hover:bg-gray-50'
+                                      }`}
+                                    >
+                                      <input
+                                        type="radio"
+                                        name={`zustande-${row.id}`}
+                                        value={o.value}
+                                        checked={draft.selection === o.value}
+                                        onChange={() => updateAnswerDraft(row.id, { selection: o.value })}
+                                        className="h-4 w-4 text-primary focus:ring-primary"
+                                      />
+                                      {o.label}
+                                    </label>
+                                  ))}
+                                </div>
+
+                                {draft.selection === 'ja' && (
+                                  <div className="mb-3">
+                                    <label className={labelClass}>Stunden</label>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      value={draft.stunden}
+                                      onChange={(e) => updateAnswerDraft(row.id, { stunden: e.target.value })}
+                                      placeholder="z. B. 10"
+                                      className={inputClass}
+                                    />
+                                  </div>
+                                )}
+
+                                <button
+                                  type="button"
+                                  onClick={() => saveZustande(row)}
+                                  disabled={saving}
+                                  className="w-full px-3 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 disabled:opacity-60 disabled:cursor-not-allowed"
+                                >
+                                  {saving ? (
+                                    <span className="inline-flex items-center gap-2">
+                                      <Loader2 className="h-4 w-4 animate-spin" />
+                                      Speichern…
+                                    </span>
+                                  ) : (
+                                    'Vermerk speichern'
+                                  )}
+                                </button>
+                              </div>
+                            </>
+                          ) : (
+                            <div className="rounded-md border border-amber-200 bg-white/90 px-3 py-3 text-sm text-amber-800 shadow-sm">
+                              <p className="font-medium">Antwort noch ausstehend</p>
+                              <p className="mt-1 text-amber-700">Der Vermerk kann nach Rückmeldung eingetragen werden.</p>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
-              )}
-
-              <button
-                type="button"
-                onClick={saveZustande}
-                className="w-full px-3 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90"
-              >
-                Vermerk speichern
-              </button>
+              ))}
             </div>
 
-            <div className="flex justify-end mt-3">
+            <div className="flex justify-end mt-5 pt-4 border-t border-gray-100">
               <button
                 type="button"
-                onClick={() => {
-                  setViewAnswerParticipantKey(null);
-                  setViewAnswerRechtsgebiet('');
-                }}
+                onClick={closeAnswerModal}
                 className="px-3 py-2 border border-gray-300 text-gray-600 rounded-lg text-sm font-medium hover:bg-gray-50"
               >
                 Schließen
