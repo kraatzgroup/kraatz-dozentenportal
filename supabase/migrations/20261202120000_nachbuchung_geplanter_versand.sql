@@ -53,25 +53,15 @@ where exists (
   select 1 from cron.job where jobname = 'nachbuchung-versand-daily'
 );
 
--- pg_cron >= 1.5 unterstützt eine Zeitzone als 4. Argument → 08:00 Europe/Berlin.
--- Fallback auf Serverzeit (UTC), falls die Version das Argument nicht kennt.
-do $do$
-begin
-  perform cron.schedule(
-    'nachbuchung-versand-daily',
-    '0 8 * * *',
-    'select trigger_nachbuchung_versand();',
-    'Europe/Berlin'
-  );
-exception
-  when others then
-    perform cron.schedule(
-      'nachbuchung-versand-daily',
-      '0 8 * * *',
-      'select trigger_nachbuchung_versand();'
-    );
-end
-$do$;
+-- pg_cron interpretiert Cron-Ausdrücke hier in UTC (kein Timezone-Argument
+-- verfügbar). 07:00 UTC entspricht 08:00 Europe/Berlin (Winter). Im Sommer
+-- (CEST) wäre 08:00 Berlin = 06:00 UTC – dann versendet der Job eine Stunde
+-- später. Bewusst auf 07:00 UTC gesetzt.
+select cron.schedule(
+  'nachbuchung-versand-daily',
+  '0 7 * * *',
+  'select trigger_nachbuchung_versand();'
+);
 
 comment on function trigger_nachbuchung_versand() is
   'Ruft die Edge Function nachbuchung-versand täglich um 08:00 (Europe/Berlin) auf und versendet fällige geplante Anfragen.';
