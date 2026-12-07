@@ -101,6 +101,7 @@ Deno.serve(async (req) => {
     // Nur Termine in der Zukunft werden vorgeplant; liegt der Termin bereits
     // in der Vergangenheit, geht die Mail sofort raus.
     const isScheduled = !!scheduledFor && scheduledFor.getTime() > Date.now();
+    console.log(`📅 [nachbuchung-senden] scheduled_for="${scheduledForRaw ?? ''}" → isScheduled=${isScheduled} (now=${new Date().toISOString()})`);
 
     let finalTeilnehmerId: string | null = null;
     let finalTeilnehmerName = teilnehmerName || '';

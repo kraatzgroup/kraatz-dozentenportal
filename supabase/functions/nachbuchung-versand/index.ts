@@ -35,6 +35,7 @@ Deno.serve(async (req) => {
   const supabase = createClient(supabaseUrl, serviceRoleKey);
 
   try {
+    console.log(`⏰ [nachbuchung-versand] Start (now=${new Date().toISOString()})`);
     const { data: rows, error } = await supabase
       .from('nachbuchungen')
       .select('id, teilnehmer_name, teilnehmer_tn_nummer, dozent_id, rechtsgebiet, scheduled_for')
@@ -43,6 +44,7 @@ Deno.serve(async (req) => {
       .order('scheduled_for', { ascending: true });
 
     if (error) throw error;
+    console.log(`⏰ [nachbuchung-versand] ${rows?.length ?? 0} fällige geplante Anfrage(n) gefunden`);
 
     let sent = 0;
     let skipped = 0;

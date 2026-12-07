@@ -924,81 +924,6 @@ export function Nachbuchungen() {
         </div>
       )}
 
-      {/* Versand-Pipeline (geplante Anfragen) */}
-      {scheduledRows.length > 0 && (
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-gray-100">
-            <div className="flex items-center gap-2">
-              <CalendarClock className="h-5 w-5 text-primary" />
-              <div>
-                <h3 className="font-semibold text-gray-900">Geplanter Versand</h3>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  Diese Anfragen liegen in der Pipeline und werden am jeweiligen Tag morgens um 8 Uhr versendet.
-                </p>
-              </div>
-            </div>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-100 text-sm">
-              <thead className="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
-                <tr>
-                  <th className="px-4 py-3">Versand am</th>
-                  <th className="px-4 py-3">Teilnehmer</th>
-                  <th className="px-4 py-3">Dozent</th>
-                  <th className="px-4 py-3">Rechtsgebiet</th>
-                  <th className="px-4 py-3 text-right">Aktionen</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {scheduledRows.map((r) => {
-                  const overdue = r.scheduled_for ? new Date(r.scheduled_for).getTime() < Date.now() : false;
-                  return (
-                    <tr key={r.id}>
-                      <td className="px-4 py-3">
-                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${
-                          overdue ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'
-                        }`}>
-                          <CalendarClock className="h-3.5 w-3.5" />
-                          {r.scheduled_for
-                            ? new Date(r.scheduled_for).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })
-                            : '–'}
-                          {overdue && ' · überfällig'}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-gray-900">
-                        {[r.teilnehmer_name, r.teilnehmer_tn_nummer].filter(Boolean).join(' · ') || '–'}
-                      </td>
-                      <td className="px-4 py-3 text-gray-900">{dozentNameMap[r.dozent_id || ''] || '–'}</td>
-                      <td className="px-4 py-3 text-gray-600">{r.rechtsgebiet}</td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center justify-end gap-1">
-                          <button
-                            type="button"
-                            onClick={() => startEdit(r)}
-                            title="Ändern"
-                            className="p-1.5 rounded-md text-gray-400 hover:text-primary hover:bg-gray-50"
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDelete([r])}
-                            title="Geplante Anfrage löschen"
-                            className="p-1.5 rounded-md text-gray-400 hover:text-red-600 hover:bg-red-50"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
       {/* Ampel-Liste */}
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
         <div className="p-4 sm:p-5 border-b border-gray-100 flex items-center justify-between gap-4">
@@ -1140,6 +1065,81 @@ export function Nachbuchungen() {
           </div>
         )}
       </div>
+
+      {/* Versand-Pipeline (geplante Anfragen) */}
+      {scheduledRows.length > 0 && (
+        <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+          <div className="p-4 sm:p-5 border-b border-gray-100">
+            <div className="flex items-center gap-2">
+              <CalendarClock className="h-5 w-5 text-primary" />
+              <div>
+                <h3 className="font-semibold text-gray-900">Geplanter Versand</h3>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Diese Anfragen liegen in der Pipeline und werden am jeweiligen Tag morgens um 8 Uhr versendet.
+                </p>
+              </div>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-gray-100 text-sm">
+              <thead className="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
+                <tr>
+                  <th className="px-4 py-3">Versand am</th>
+                  <th className="px-4 py-3">Teilnehmer</th>
+                  <th className="px-4 py-3">Dozent</th>
+                  <th className="px-4 py-3">Rechtsgebiet</th>
+                  <th className="px-4 py-3 text-right">Aktionen</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {scheduledRows.map((r) => {
+                  const overdue = r.scheduled_for ? new Date(r.scheduled_for).getTime() < Date.now() : false;
+                  return (
+                    <tr key={r.id}>
+                      <td className="px-4 py-3">
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${
+                          overdue ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'
+                        }`}>
+                          <CalendarClock className="h-3.5 w-3.5" />
+                          {r.scheduled_for
+                            ? new Date(r.scheduled_for).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })
+                            : '–'}
+                          {overdue && ' · überfällig'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-gray-900">
+                        {[r.teilnehmer_name, r.teilnehmer_tn_nummer].filter(Boolean).join(' · ') || '–'}
+                      </td>
+                      <td className="px-4 py-3 text-gray-900">{dozentNameMap[r.dozent_id || ''] || '–'}</td>
+                      <td className="px-4 py-3 text-gray-600">{r.rechtsgebiet}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => startEdit(r)}
+                            title="Ändern"
+                            className="p-1.5 rounded-md text-gray-400 hover:text-primary hover:bg-gray-50"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete([r])}
+                            title="Geplante Anfrage löschen"
+                            className="p-1.5 rounded-md text-gray-400 hover:text-red-600 hover:bg-red-50"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Abgeschlossen (dritte Ebene) */}
       {(nachbuchungenRows.length > 0 || keineNachbuchungenRows.length > 0) && (
