@@ -50,12 +50,12 @@ Deno.serve(async (req) => {
 
     if (!row) return json({ ok: false, reason: 'invalid' });
 
-    if (new Date(row.expires_at).getTime() < Date.now()) {
-      return json({ ok: false, reason: 'expired' });
-    }
-
     if (row.status === 'beantwortet') {
       return json({ ok: false, reason: 'already_answered' });
+    }
+
+    if (new Date(row.expires_at).getTime() < Date.now()) {
+      return json({ ok: false, reason: 'expired' });
     }
 
     const { data: dozent } = await supabase

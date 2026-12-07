@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookPlus, Loader2, Send, RefreshCw, Search, UserPlus, Pencil, Trash2, Bell, ChevronDown, ChevronUp, Plus, CalendarClock } from 'lucide-react';
+import { BookPlus, Loader2, Send, RefreshCw, Search, UserPlus, Pencil, Trash2, Bell, ChevronDown, ChevronUp, Plus, CalendarClock, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useToastStore } from '../store/toastStore';
 import { useAuthStore } from '../store/authStore';
@@ -134,6 +134,7 @@ export function Nachbuchungen() {
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [resendRows, setResendRows] = useState<NachbuchungRow[] | null>(null);
+  const [resendSelect, setResendSelect] = useState<{ rows: NachbuchungRow[]; selectedIds: string[] } | null>(null);
   const [entrySelect, setEntrySelect] = useState<{ action: 'edit' | 'resend' | 'delete'; rows: NachbuchungRow[]; selectedId: string } | null>(null);
   const [viewAnswerRowIds, setViewAnswerRowIds] = useState<string[] | null>(null);
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, ZustandeDraft>>({});
@@ -435,15 +436,20 @@ export function Nachbuchungen() {
     }
   };
 
-  const confirmResend = async () => {
-    if (!resendRows) return;
+  const performResend = async (rowsToSend: NachbuchungRow[]) => {
     let ok = 0;
-    for (const r of resendRows) {
+    for (const r of rowsToSend) {
       if (await resendRequest(r.id)) ok++;
     }
-    setResendRows(null);
     addToast(`${ok} Anfrage(n) erneut gesendet`, 'success');
     await fetchList();
+  };
+
+  const confirmResend = async () => {
+    if (!resendRows) return;
+    const rowsToSend = resendRows;
+    setResendRows(null);
+    await performResend(rowsToSend);
   };
 
   const applyEntryAction = (action: 'edit' | 'resend' | 'delete', row: NachbuchungRow) => {
@@ -459,7 +465,34 @@ export function Nachbuchungen() {
       applyEntryAction(action, candidates[0]);
       return;
     }
+    if (action === 'resend') {
+      setResendSelect({
+        rows: candidates,
+        selectedIds: candidates.filter((r) => r.status !== 'beantwortet').map((r) => r.id),
+      });
+      return;
+    }
     setEntrySelect({ action, rows: candidates, selectedId: candidates[0].id });
+  };
+
+  const toggleResendSelection = (id: string) => {
+    setResendSelect((current) => {
+      if (!current) return current;
+      return {
+        ...current,
+        selectedIds: current.selectedIds.includes(id)
+          ? current.selectedIds.filter((selectedId) => selectedId !== id)
+          : [...current.selectedIds, id],
+      };
+    });
+  };
+
+  const confirmResendSelection = async () => {
+    if (!resendSelect) return;
+    const rowsToSend = resendSelect.rows.filter((r) => resendSelect.selectedIds.includes(r.id));
+    setResendSelect(null);
+    if (rowsToSend.length === 0) return;
+    await performResend(rowsToSend);
   };
 
   const confirmEntrySelect = () => {
@@ -1274,6 +1307,72 @@ export function Nachbuchungen() {
         </div>
       )}
 
+      {resendSelect && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="bg-white rounded-xl shadow-lg max-w-lg w-full p-5">
+            <h4 className="font-semibold text-gray-900 mb-2">An wen erneut senden?</h4>
+            <p className="text-sm text-gray-600 mb-4">
+              Wähle die Anfragen aus, die erneut gesendet werden sollen. Bereits beantwortete Anfragen sind standardmäßig nicht ausgewählt. Die bisherigen Links der erneut gesendeten Anfragen werden ungültig.
+            </p>
+            <div className="max-h-[50vh] overflow-y-auto space-y-2 pr-1">
+              {resendSelect.rows.map((r) => {
+                const dozentName = dozentNameMap[r.dozent_id || ''] || 'Unbekannter Dozent';
+                const isAnswered = r.status === 'beantwortet';
+                const checked = resendSelect.selectedIds.includes(r.id);
+                return (
+                  <label
+                    key={r.id}
+                    className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-colors ${
+                      checked ? 'border-primary bg-primary/5' : 'border-gray-200 hover:bg-gray-50'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleResendSelection(r.id)}
+                      className="mt-1 h-4 w-4 text-primary focus:ring-primary"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <div className="text-sm font-medium text-gray-900">{dozentName}</div>
+                          <div className="text-xs text-gray-500 mt-0.5">{r.rechtsgebiet}</div>
+                        </div>
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
+                          isAnswered ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
+                        }`}>
+                          {isAnswered ? 'Beantwortet' : 'Ausstehend'}
+                        </span>
+                      </div>
+                      <div className="text-xs text-gray-400 mt-1">
+                        Gesendet: {new Date(r.sent_at).toLocaleDateString('de-DE')}
+                      </div>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="flex justify-end gap-2 mt-5 pt-4 border-t border-gray-100">
+              <button
+                type="button"
+                onClick={() => setResendSelect(null)}
+                className="px-3 py-2 border border-gray-300 text-gray-600 rounded-lg text-sm font-medium hover:bg-gray-50"
+              >
+                Abbrechen
+              </button>
+              <button
+                type="button"
+                onClick={confirmResendSelection}
+                disabled={resendSelect.selectedIds.length === 0}
+                className="px-3 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {resendSelect.selectedIds.length} Anfrage(n) erneut senden
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {resendRows && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="bg-white rounded-xl shadow-lg max-w-sm w-full p-5">
@@ -1314,8 +1413,17 @@ export function Nachbuchungen() {
       )}
       {viewAnswerRows.length > 0 && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="bg-white rounded-xl shadow-lg w-full max-w-6xl max-h-[90vh] overflow-y-auto p-5">
-            <div className="mb-5">
+          <div className="relative bg-white rounded-xl shadow-lg w-full max-w-6xl max-h-[90vh] overflow-y-auto p-5">
+            <button
+              type="button"
+              onClick={closeAnswerModal}
+              aria-label="Schließen"
+              title="Schließen"
+              className="absolute top-4 right-4 p-2 rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <div className="mb-5 pr-10">
               <h4 className="font-semibold text-gray-900">Antworten der Dozenten</h4>
               <p className="text-sm text-gray-500 mt-1">
                 Teilnehmer: <span className="text-gray-900 font-medium">{viewAnswerTeilnehmer || '–'}</span>

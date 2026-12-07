@@ -42,6 +42,9 @@ export function NachbuchungDozentForm() {
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
+  const [requestingNewLink, setRequestingNewLink] = useState(false);
+  const [newLinkRequested, setNewLinkRequested] = useState(false);
+  const [newLinkError, setNewLinkError] = useState('');
   const [videoStarted, setVideoStarted] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
 
@@ -63,6 +66,24 @@ export function NachbuchungDozentForm() {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const requestNewLink = async () => {
+    setNewLinkError('');
+    setRequestingNewLink(true);
+    try {
+      const { data: res, error: invokeError } = await supabase.functions.invoke('nachbuchung-link-anfordern', {
+        body: { token },
+      });
+      if (invokeError) throw invokeError;
+      if (res?.ok === false) throw new Error(res?.error || 'Link konnte nicht angefordert werden');
+      setNewLinkRequested(true);
+    } catch (err) {
+      console.error(err);
+      setNewLinkError('Der neue Link konnte nicht angefordert werden. Bitte versuchen Sie es später erneut.');
+    } finally {
+      setRequestingNewLink(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,7 +130,7 @@ export function NachbuchungDozentForm() {
     const reason = data?.reason;
     const config = {
       invalid: { icon: AlertCircle, title: 'Link ungültig', text: 'Dieser Link ist ungültig. Bitte wenden Sie sich an die Verwaltung.' },
-      expired: { icon: Clock, title: 'Link abgelaufen', text: 'Dieser Link ist nicht mehr gültig (14 Tage). Bitte wenden Sie sich an die Verwaltung für einen neuen Link.' },
+      expired: { icon: Clock, title: 'Link abgelaufen', text: 'Dieser Link ist nicht mehr gültig (14 Tage). Sie können hier einen neuen Link anfordern.' },
       already_answered: { icon: CheckCircle, title: 'Bereits beantwortet', text: 'Dieses Formular wurde bereits ausgefüllt. Vielen Dank!' },
       error: { icon: AlertCircle, title: 'Fehler', text: 'Beim Laden ist ein Fehler aufgetreten. Bitte erneut versuchen.' },
     }[reason || 'error'];
@@ -121,6 +142,38 @@ export function NachbuchungDozentForm() {
           <Icon className="h-10 w-10 mx-auto mb-4 text-primary" />
           <h1 className="text-lg font-semibold text-gray-900 mb-2">{config.title}</h1>
           <p className="text-sm text-gray-600">{config.text}</p>
+
+          {reason === 'expired' && (
+            <div className="mt-5">
+              {newLinkRequested ? (
+                <div className="rounded-md border border-green-200 bg-green-50 px-3 py-3 text-sm text-green-700">
+                  Wenn zu diesem Link eine offene Anfrage existiert, wurde ein neuer Link versendet.
+                </div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={requestNewLink}
+                    disabled={requestingNewLink}
+                    className="w-full px-4 py-2.5 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {requestingNewLink ? (
+                      <span className="inline-flex items-center justify-center gap-2">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Wird angefordert…
+                      </span>
+                    ) : (
+                      'Neuen Link anfordern'
+                    )}
+                  </button>
+                  <p className="text-xs text-gray-500 mt-2">
+                    Der neue Link wird an die im System hinterlegte E-Mail-Adresse gesendet.
+                  </p>
+                  {newLinkError && <p className="text-sm text-red-600 mt-3">{newLinkError}</p>}
+                </>
+              )}
+            </div>
+          )}
         </div>
       </div>
     );

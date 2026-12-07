@@ -56,11 +56,11 @@ Deno.serve(async (req) => {
       .maybeSingle();
 
     if (!row) return json({ ok: false, reason: 'invalid' });
-    if (new Date(row.expires_at).getTime() < Date.now()) {
-      return json({ ok: false, reason: 'expired' });
-    }
     if (row.status === 'beantwortet') {
       return json({ ok: false, reason: 'already_answered' });
+    }
+    if (new Date(row.expires_at).getTime() < Date.now()) {
+      return json({ ok: false, reason: 'expired' });
     }
 
     const stunden = body?.stunden ? Number(body.stunden) : null;
