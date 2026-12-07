@@ -8,9 +8,9 @@ const inputClass =
 const labelClass = 'block text-sm font-medium text-gray-700 mb-1';
 
 const VIDEO_URL =
-  'https://gkkveloqajxghhflkfru.supabase.co/storage/v1/object/public/Videos-Portal/ansprache-dozenten-720p.mp4';
+  'https://gkkveloqajxghhflkfru.supabase.co/storage/v1/object/public/Videos-Portal/nachbuchungen%20neu.mp4';
 const VIDEO_FALLBACK_URL =
-  'https://gkkveloqajxghhflkfru.supabase.co/storage/v1/object/public/Videos-Portal/Ansprache%20Dozentenmp4.mp4';
+  'https://gkkveloqajxghhflkfru.supabase.co/storage/v1/object/public/Videos-Portal/nachbuchungen%20neu.mp4';
 const VIDEO_POSTER_URL =
   'https://gkkveloqajxghhflkfru.supabase.co/storage/v1/object/public/Videos-Portal/ansprache-video-preview.gif';
 
