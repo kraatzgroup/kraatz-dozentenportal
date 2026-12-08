@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Loader2, CheckCircle, AlertCircle, Clock } from 'lucide-react';
+import { Loader2, CheckCircle, AlertCircle, Clock, Play } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 
 const inputClass =
@@ -8,11 +8,11 @@ const inputClass =
 const labelClass = 'block text-sm font-medium text-gray-700 mb-1';
 
 const VIDEO_URL =
-  'https://gkkveloqajxghhflkfru.supabase.co/storage/v1/object/public/Videos-Portal/nachbuchungen%20neu.mp4';
+  'https://gkkveloqajxghhflkfru.supabase.co/storage/v1/object/public/Videos-Portal/nachbuchungen-neu-web.mp4';
 const VIDEO_FALLBACK_URL =
   'https://gkkveloqajxghhflkfru.supabase.co/storage/v1/object/public/Videos-Portal/nachbuchungen%20neu.mp4';
 const VIDEO_POSTER_URL =
-  'https://gkkveloqajxghhflkfru.supabase.co/storage/v1/object/public/Videos-Portal/ansprache-video-preview.gif';
+  'https://gkkveloqajxghhflkfru.supabase.co/storage/v1/object/public/Videos-Portal/nachbuchungen-ansprache-poster.jpg';
 
 type Reason = 'invalid' | 'expired' | 'already_answered' | 'error';
 
@@ -205,7 +205,8 @@ export function NachbuchungDozentForm() {
               ref={videoRef}
               controls
               playsInline
-              preload="metadata"
+              preload="none"
+              poster={VIDEO_POSTER_URL}
               className="w-full h-full"
             >
               <source src={VIDEO_URL} type="video/mp4" />
@@ -220,13 +221,18 @@ export function NachbuchungDozentForm() {
                   setVideoStarted(true);
                   videoRef.current?.play();
                 }}
-                className="absolute inset-0 w-full h-full cursor-pointer"
+                className="group absolute inset-0 w-full h-full cursor-pointer"
               >
                 <img
                   src={VIDEO_POSTER_URL}
                   alt="Video-Ansprache ansehen"
                   className="w-full h-full object-cover"
                 />
+                <span className="absolute inset-0 flex items-center justify-center">
+                  <span className="flex h-16 w-16 items-center justify-center rounded-full border border-white/50 bg-black/45 shadow-lg transition-transform group-hover:scale-105">
+                    <Play className="ml-1 h-8 w-8 text-white" />
+                  </span>
+                </span>
               </button>
             )}
           </div>
