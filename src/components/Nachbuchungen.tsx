@@ -15,6 +15,8 @@ interface TeilnehmerOption {
   id: string;
   name: string;
   tn_nummer: string | null;
+  /** true = stammt aus einer früheren Nachbuchung ohne echten Teilnehmer-Datensatz */
+  virtual?: boolean;
 }
 
 interface DozentOption {
@@ -148,8 +150,29 @@ export function Nachbuchungen() {
   const [newNotifyEmail, setNewNotifyEmail] = useState('');
 
   const query = searchTerm.trim().toLowerCase();
+
+  // Virtuelle Teilnehmer aus früheren Nachbuchungen ohne echten Teilnehmer-Datensatz.
+  // Dadurch sind einmal verwendete Namen (z. B. nach dem ersten Versand) sofort
+  // wieder über die Suche auffindbar, ohne die zentrale teilnehmer-Tabelle zu belasten.
+  const virtualTeilnehmer: TeilnehmerOption[] = (() => {
+    const realNames = new Set(teilnehmer.map((t) => t.name.trim().toLowerCase()));
+    const seen = new Set<string>();
+    const result: TeilnehmerOption[] = [];
+    for (const r of rows) {
+      if (r.teilnehmer_id || !r.teilnehmer_name) continue;
+      const name = r.teilnehmer_name.trim();
+      const tn = (r.teilnehmer_tn_nummer || '').trim();
+      const key = `${name.toLowerCase()}|${tn.toLowerCase()}`;
+      if (seen.has(key) || realNames.has(name.toLowerCase())) continue;
+      seen.add(key);
+      result.push({ id: `virtual:${key}`, name, tn_nummer: tn || null, virtual: true });
+    }
+    return result;
+  })();
+
+  const allTeilnehmerOptions = [...teilnehmer, ...virtualTeilnehmer];
   const filteredTeilnehmer = query
-    ? teilnehmer
+    ? allTeilnehmerOptions
         .filter((t) => t.name.toLowerCase().includes(query) || (t.tn_nummer || '').toLowerCase().includes(query))
         .slice(0, 8)
     : [];
@@ -572,9 +595,11 @@ export function Nachbuchungen() {
       addToast('Bitte korrekte E-Mail-Adresse des Dozenten eingeben', 'error');
       return;
     }
-    const hasExisting = !!selectedTeilnehmerId;
+    const selectedOption = allTeilnehmerOptions.find((x) => x.id === selectedTeilnehmerId);
+    const hasVirtual = !!selectedOption?.virtual;
+    const hasExisting = !!selectedTeilnehmerId && !hasVirtual;
     const hasCreated = createMode && createName.trim() !== '';
-    if (!hasExisting && !hasCreated) {
+    if (!hasExisting && !hasVirtual && !hasCreated) {
       addToast('Bitte einen Teilnehmer auswählen oder erstellen', 'error');
       return;
     }
@@ -599,7 +624,9 @@ export function Nachbuchungen() {
       const base = { dozent_id: dozentId, rechtsgebiet, dozent_email: dozentEmail.trim() };
       const body = hasExisting
         ? { ...base, teilnehmer_id: selectedTeilnehmerId }
-        : { ...base, teilnehmer_name: createName.trim(), teilnehmer_tn_nummer: createTnNummer.trim() || null };
+        : hasVirtual && selectedOption
+          ? { ...base, teilnehmer_name: selectedOption.name, teilnehmer_tn_nummer: selectedOption.tn_nummer }
+          : { ...base, teilnehmer_name: createName.trim(), teilnehmer_tn_nummer: createTnNummer.trim() || null };
 
       if (editingId) {
         const editBody = scheduledForIso ? { id: editingId, ...body, scheduled_for: scheduledForIso } : { id: editingId, ...body };
@@ -664,7 +691,7 @@ export function Nachbuchungen() {
               <p className="mt-1 text-xs text-gray-500">
                 Ausgewählt:{' '}
                 {(() => {
-                  const t = teilnehmer.find((x) => x.id === selectedTeilnehmerId);
+                  const t = allTeilnehmerOptions.find((x) => x.id === selectedTeilnehmerId);
                   return [t?.name, t?.tn_nummer].filter(Boolean).join(' · ');
                 })()}
               </p>
@@ -679,7 +706,14 @@ export function Nachbuchungen() {
                     onClick={() => selectTeilnehmer(t)}
                     className="w-full text-left px-3 py-2 hover:bg-gray-50 flex items-center justify-between gap-2"
                   >
-                    <span className="text-sm text-gray-900">{t.name}</span>
+                    <span className="text-sm text-gray-900">
+                      {t.name}
+                      {t.virtual && (
+                        <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-blue-50 text-blue-600 border border-blue-100">
+                          aus Nachbuchung
+                        </span>
+                      )}
+                    </span>
                     {t.tn_nummer && <span className="text-xs text-gray-400">{t.tn_nummer}</span>}
                   </button>
                 ))}
