@@ -1,5 +1,5 @@
 // Edge-Function: Geplante Nachbuchungs-Anfragen (status 'geplant') versenden.
-// Wird von pg_cron täglich um 08:00 (Europe/Berlin) aufgerufen, ohne JWT
+// Wird von pg_cron täglich um 10:00 (Europe/Berlin) aufgerufen, ohne JWT
 // (verify_jwt = false). Versendet alle fälligen Anfragen (scheduled_for <= now())
 // und setzt sie auf status 'ausstehend' — ab dort gilt der normale Ablauf.
 console.log('🚀 nachbuchung-versand edge function loaded');

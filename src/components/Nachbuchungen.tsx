@@ -591,7 +591,7 @@ export function Nachbuchungen() {
       }
     }
     const scheduledForIso = wantsSchedule && scheduledDate
-      ? new Date(`${scheduledDate}T08:00:00`).toISOString()
+      ? new Date(`${scheduledDate}T10:00:00`).toISOString()
       : null;
 
     setSending(true);
@@ -865,7 +865,7 @@ export function Nachbuchungen() {
                     className={`${inputClass} sm:w-56`}
                   />
                   <p className="mt-1 text-xs text-gray-500">
-                    Die E-Mail wird am gewählten Tag morgens um 8 Uhr automatisch versendet.
+                    Die E-Mail wird am gewählten Tag um 10 Uhr automatisch versendet.
                   </p>
                 </div>
               )}
@@ -1140,7 +1140,7 @@ export function Nachbuchungen() {
               <div>
                 <h3 className="font-semibold text-gray-900">Geplanter Versand</h3>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  Diese Anfragen liegen in der Pipeline und werden am jeweiligen Tag morgens um 8 Uhr versendet.
+                  Diese Anfragen liegen in der Pipeline und werden am jeweiligen Tag um 10 Uhr versendet.
                 </p>
               </div>
             </div>

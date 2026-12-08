@@ -3,7 +3,7 @@
 //
 // Optionaler Body-Parameter scheduled_for (ISO-Datum): Die Anfrage wird dann
 // mit status 'geplant' angelegt, ohne dass eine Mail rausgeht — der tägliche
-// Cron (nachbuchung-versand, 08:00 Europe/Berlin) verschickt sie am gewählten
+// Cron (nachbuchung-versand, 10:00 Europe/Berlin) verschickt sie am gewählten
 // Tag. Liegt scheduled_for in der Vergangenheit, wird sofort versendet.
 console.log('🚀 nachbuchung-senden edge function loaded');
 
