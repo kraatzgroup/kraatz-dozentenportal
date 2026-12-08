@@ -107,6 +107,8 @@ interface Profile {
   role: string;
 }
 
+const NOTIFICATION_LOG_PAGE_SIZE = 25;
+
 export function AdminDashboard({ mode = 'admin' }: { mode?: 'admin' | 'accounting' | 'verwaltung' } = {}) {
   const isAccountingMode = mode === 'accounting';
   const isVerwaltungMode = mode === 'verwaltung';
@@ -215,6 +217,8 @@ export function AdminDashboard({ mode = 'admin' }: { mode?: 'admin' | 'accountin
   const [notificationLogsLoading, setNotificationLogsLoading] = useState(false);
   const [notificationLogsFilter, setNotificationLogsFilter] = useState<'all' | 'sent' | 'failed'>('all');
   const [notificationLogsSearch, setNotificationLogsSearch] = useState('');
+  const [notificationLogsPage, setNotificationLogsPage] = useState(1);
+  const [notificationLogsTotal, setNotificationLogsTotal] = useState(0);
   const [showTemplateEditor, setShowTemplateEditor] = useState(false);
   const [, setAllRechnungen] = useState<any[]>([]);
   const [submittedInvoices, setSubmittedInvoices] = useState<any[]>([]);
@@ -517,6 +521,16 @@ export function AdminDashboard({ mode = 'admin' }: { mode?: 'admin' | 'accountin
     loadTabData(activeTab);
   }, [activeTab, loadTabData]);
 
+  // Serverseitig suchen/filtern, damit auch ältere Nachbuchungs-Mails gefunden werden.
+  useEffect(() => {
+    if (activeTab !== 'emails') return;
+    const timeout = window.setTimeout(() => {
+      setNotificationLogsPage(1);
+      fetchNotificationLogs(1);
+    }, 300);
+    return () => window.clearTimeout(timeout);
+  }, [notificationLogsSearch, notificationLogsFilter, activeTab]);
+
   const fetchCalendarEntries = async () => {
     try {
       const { data, error } = await supabase
@@ -602,22 +616,45 @@ export function AdminDashboard({ mode = 'admin' }: { mode?: 'admin' | 'accountin
     }
   };
 
-  const fetchNotificationLogs = async () => {
+  const fetchNotificationLogs = async (page = notificationLogsPage) => {
     setNotificationLogsLoading(true);
     try {
-      const { data, error } = await supabase
+      let query = supabase
         .from('notification_logs')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(200);
+        .select('*', { count: 'exact' })
+        .order('created_at', { ascending: false });
+
+      if (notificationLogsFilter !== 'all') {
+        query = query.eq('status', notificationLogsFilter);
+      }
+
+      const searchTerm = notificationLogsSearch.trim();
+      if (searchTerm) {
+        const pattern = searchTerm.replace(/[(),]/g, ' ');
+        query = query.or(`recipient_email.ilike.%${pattern}%,subject.ilike.%${pattern}%,edge_function.ilike.%${pattern}%,recipient_name.ilike.%${pattern}%`);
+      }
+
+      const from = (page - 1) * NOTIFICATION_LOG_PAGE_SIZE;
+      const to = from + NOTIFICATION_LOG_PAGE_SIZE - 1;
+      const { data, error, count } = await query.range(from, to);
+
       if (error) throw error;
       setNotificationLogs(data || []);
+      setNotificationLogsTotal(count || 0);
     } catch (error) {
       console.error('Error fetching notification logs:', error);
       setNotificationLogs([]);
+      setNotificationLogsTotal(0);
     } finally {
       setNotificationLogsLoading(false);
     }
+  };
+
+  const goToNotificationLogsPage = (page: number) => {
+    const totalPages = Math.max(1, Math.ceil(notificationLogsTotal / NOTIFICATION_LOG_PAGE_SIZE));
+    const nextPage = Math.min(Math.max(page, 1), totalPages);
+    setNotificationLogsPage(nextPage);
+    fetchNotificationLogs(nextPage);
   };
 
   const handleSaveTemplate = async () => {
@@ -4347,18 +4384,7 @@ export function AdminDashboard({ mode = 'admin' }: { mode?: 'admin' | 'accountin
                     Lade Protokoll…
                   </div>
                 ) : (() => {
-                  const filtered = notificationLogs
-                    .filter(log => notificationLogsFilter === 'all' || log.status === notificationLogsFilter)
-                    .filter(log => {
-                      if (!notificationLogsSearch.trim()) return true;
-                      const q = notificationLogsSearch.toLowerCase();
-                      return (
-                        log.recipient_email?.toLowerCase().includes(q) ||
-                        log.subject?.toLowerCase().includes(q) ||
-                        log.edge_function?.toLowerCase().includes(q) ||
-                        log.recipient_name?.toLowerCase().includes(q)
-                      );
-                    });
+                  const filtered = notificationLogs;
 
                   if (filtered.length === 0) {
                     return (
@@ -4410,7 +4436,56 @@ export function AdminDashboard({ mode = 'admin' }: { mode?: 'admin' | 'accountin
                           ))}
                         </tbody>
                       </table>
-                      <p className="mt-3 text-xs text-gray-400">{filtered.length} Einträge (max. 200, neueste zuerst)</p>
+                      <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <p className="text-xs text-gray-400">
+                          {notificationLogsTotal === 0
+                            ? 'Keine Einträge'
+                            : `Zeige ${(notificationLogsPage - 1) * NOTIFICATION_LOG_PAGE_SIZE + 1}–${Math.min(notificationLogsPage * NOTIFICATION_LOG_PAGE_SIZE, notificationLogsTotal)} von ${notificationLogsTotal} Einträgen`}
+                        </p>
+                        {(() => {
+                          const totalPages = Math.max(1, Math.ceil(notificationLogsTotal / NOTIFICATION_LOG_PAGE_SIZE));
+                          const startPage = Math.max(1, Math.min(notificationLogsPage - 3, totalPages - 6));
+                          const visiblePages = Array.from({ length: Math.min(7, totalPages) }, (_, index) => startPage + index);
+
+                          return (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => goToNotificationLogsPage(notificationLogsPage - 1)}
+                                disabled={notificationLogsPage <= 1 || notificationLogsLoading}
+                                className="inline-flex items-center px-2.5 py-1.5 text-xs font-medium rounded-md border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                              >
+                                <ChevronLeft className="h-3.5 w-3.5 mr-1" />
+                                Zurück
+                              </button>
+                              {visiblePages.map((page) => (
+                                <button
+                                  key={page}
+                                  type="button"
+                                  onClick={() => goToNotificationLogsPage(page)}
+                                  disabled={notificationLogsLoading}
+                                  className={`min-w-[2rem] px-2.5 py-1.5 text-xs font-medium rounded-md border ${
+                                    notificationLogsPage === page
+                                      ? 'bg-primary text-white border-primary'
+                                      : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+                                  } disabled:opacity-50 disabled:cursor-not-allowed`}
+                                >
+                                  {page}
+                                </button>
+                              ))}
+                              <button
+                                type="button"
+                                onClick={() => goToNotificationLogsPage(notificationLogsPage + 1)}
+                                disabled={notificationLogsPage >= totalPages || notificationLogsLoading}
+                                className="inline-flex items-center px-2.5 py-1.5 text-xs font-medium rounded-md border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                              >
+                                Weiter
+                                <ChevronRight className="h-3.5 w-3.5 ml-1" />
+                              </button>
+                            </div>
+                          );
+                        })()}
+                      </div>
                     </div>
                   );
                 })()}
