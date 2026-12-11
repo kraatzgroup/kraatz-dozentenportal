@@ -30,28 +30,6 @@ function isPlaceholderEmail(email: string): boolean {
   return /^dozent\d+@kraatz-group\.de$/i.test(email.trim());
 }
 
-async function generateMagicLink(
-  supabase: any,
-  email: string,
-  rawToken: string,
-): Promise<string | null> {
-  try {
-    const { data, error } = await supabase.auth.admin.generateLink({
-      type: 'magiclink',
-      email,
-      options: { redirectTo: `${PORTAL_URL}/nachbuchung/${rawToken}` },
-    });
-    if (error || !data?.properties?.action_link) {
-      console.error('❌ Magic-Link-Erzeugung fehlgeschlagen:', error);
-      return null;
-    }
-    return data.properties.action_link as string;
-  } catch (err) {
-    console.error('❌ Magic-Link-Fehler:', err);
-    return null;
-  }
-}
-
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), {
     status,
@@ -115,7 +93,7 @@ Deno.serve(async (req) => {
         continue;
       }
 
-      const link = (await generateMagicLink(supabase, dozent.email, rawToken)) || `${PORTAL_URL}/nachbuchung/${rawToken}`;
+      const link = `${PORTAL_URL}/nachbuchung/${rawToken}`;
       const teilnehmerLabel = [row.teilnehmer_name, row.teilnehmer_tn_nummer].filter(Boolean).join(' · ');
       let emailSentToDozent = false;
 

@@ -22,28 +22,6 @@ async function sha256(input: string): Promise<string> {
     .join('');
 }
 
-async function generateMagicLink(
-  supabase: any,
-  email: string,
-  rawToken: string,
-): Promise<string | null> {
-  try {
-    const { data, error } = await supabase.auth.admin.generateLink({
-      type: 'magiclink',
-      email,
-      options: { redirectTo: `${PORTAL_URL}/nachbuchung/${rawToken}` },
-    });
-    if (error || !data?.properties?.action_link) {
-      console.error('❌ Magic-Link-Erzeugung fehlgeschlagen:', error);
-      return null;
-    }
-    return data.properties.action_link as string;
-  } catch (err) {
-    console.error('❌ Magic-Link-Fehler:', err);
-    return null;
-  }
-}
-
 /**
  * Versendet die Nachbuchungs-Anfrage an den Dozenten.
  * Gibt true zurück, wenn die Mail an Mailgun übergeben wurde.
@@ -95,7 +73,7 @@ export async function deliverNachbuchungAnfrage(params: {
     return false;
   }
 
-  const link = (await generateMagicLink(supabase, dozent.email, rawToken)) || `${PORTAL_URL}/nachbuchung/${rawToken}`;
+  const link = `${PORTAL_URL}/nachbuchung/${rawToken}`;
   const teilnehmerLabel = [teilnehmerName, teilnehmerTnNummer].filter(Boolean).join(' · ');
   const subject = `Nachbuchungsbedarf: ${teilnehmerName}`;
 

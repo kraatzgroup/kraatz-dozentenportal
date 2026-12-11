@@ -31,28 +31,6 @@ const json = (data: unknown, status = 200) =>
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
   });
 
-async function generateMagicLink(
-  supabase: any,
-  email: string,
-  rawToken: string,
-): Promise<string | null> {
-  try {
-    const { data, error } = await supabase.auth.admin.generateLink({
-      type: 'magiclink',
-      email,
-      options: { redirectTo: `${PORTAL_URL}/nachbuchung/${rawToken}` },
-    });
-    if (error || !data?.properties?.action_link) {
-      console.error('❌ Magic-Link-Erzeugung fehlgeschlagen:', error);
-      return null;
-    }
-    return data.properties.action_link as string;
-  } catch (err) {
-    console.error('❌ Magic-Link-Fehler:', err);
-    return null;
-  }
-}
-
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
@@ -116,7 +94,7 @@ Deno.serve(async (req) => {
       .eq('id', id);
     if (updateError) throw updateError;
 
-    const link = await generateMagicLink(supabase, dozent.email, rawToken) || `${PORTAL_URL}/nachbuchung/${rawToken}`;
+    const link = `${PORTAL_URL}/nachbuchung/${rawToken}`;
     const teilnehmerLabel = [row.teilnehmer_name, row.teilnehmer_tn_nummer].filter(Boolean).join(' · ');
     const mailgunApiKey = Deno.env.get('MAILGUN_API_KEY');
     let emailSent = false;
