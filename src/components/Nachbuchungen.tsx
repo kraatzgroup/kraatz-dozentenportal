@@ -141,6 +141,8 @@ export function Nachbuchungen() {
   const [viewAnswerRowIds, setViewAnswerRowIds] = useState<string[] | null>(null);
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, ZustandeDraft>>({});
   const [savingAnswerId, setSavingAnswerId] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'alle' | 'unbeantwortet' | 'teilweise' | 'beantwortet'>('alle');
+  const [bedarfFilter, setBedarfFilter] = useState<'alle' | 'ja' | 'nein'>('alle');
 
   // Benachrichtigungs-Empfänger (nur Admin)
   const [notifyOpen, setNotifyOpen] = useState(false);
@@ -350,6 +352,30 @@ export function Nachbuchungen() {
       else map.set(k, [r]);
     });
     return [...map.values()];
+  })();
+
+  const filteredGroupedRows: NachbuchungRow[][] = (() => {
+    if (statusFilter === 'unbeantwortet') {
+      // Ungrouped: jede unbeantwortete Position einzeln auflisten
+      return activeRows
+        .filter((r) => r.status !== 'beantwortet')
+        .filter((r) => {
+          if (bedarfFilter === 'ja') return r.antwort_bedarf === true;
+          if (bedarfFilter === 'nein') return r.antwort_bedarf === false;
+          return true;
+        })
+        .sort((a, b) => (b.sent_at || '').localeCompare(a.sent_at || ''))
+        .map((r) => [r]);
+    }
+    return groupedRows.filter((gRows) => {
+      const allAnswered = gRows.every((r) => r.status === 'beantwortet');
+      const anyAnswered = gRows.some((r) => r.status === 'beantwortet');
+      if (statusFilter === 'beantwortet' && !allAnswered) return false;
+      if (statusFilter === 'teilweise' && (!anyAnswered || allAnswered)) return false;
+      if (bedarfFilter === 'ja' && !gRows.some((r) => r.antwort_bedarf === true)) return false;
+      if (bedarfFilter === 'nein' && !gRows.some((r) => r.antwort_bedarf === false)) return false;
+      return true;
+    });
   })();
 
   const selectTeilnehmer = (t: TeilnehmerOption) => {
@@ -1054,10 +1080,63 @@ export function Nachbuchungen() {
           </button>
         </div>
 
+        {/* Filter */}
+        <div className="px-4 sm:px-5 py-3 border-b border-gray-100 bg-gray-50/50 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-medium text-gray-500 uppercase tracking-wide">Antwort:</span>
+            {([
+              ['alle', 'Alle'],
+              ['unbeantwortet', 'Unbeantwortet'],
+              ['teilweise', 'Teilweise'],
+              ['beantwortet', 'Beantwortet'],
+            ] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setStatusFilter(value)}
+                className={`px-2.5 py-1 text-xs font-medium rounded-full border transition-colors ${
+                  statusFilter === value
+                    ? 'bg-primary text-white border-primary'
+                    : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-100'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-medium text-gray-500 uppercase tracking-wide">Nachbuchungsbedarf:</span>
+            {([
+              ['alle', 'Alle'],
+              ['ja', 'Ja'],
+              ['nein', 'Nein'],
+            ] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setBedarfFilter(value)}
+                className={`px-2.5 py-1 text-xs font-medium rounded-full border transition-colors ${
+                  bedarfFilter === value
+                    ? value === 'ja'
+                      ? 'bg-green-600 text-white border-green-600'
+                      : value === 'nein'
+                        ? 'bg-gray-600 text-white border-gray-600'
+                        : 'bg-primary text-white border-primary'
+                    : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-100'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {loading ? (
           <div className="p-6 text-center text-gray-500">Lädt…</div>
         ) : groupedRows.length === 0 ? (
           <div className="p-6 text-center text-gray-500">Noch keine Anfragen gesendet.</div>
+        ) : filteredGroupedRows.length === 0 ? (
+          <div className="p-6 text-center text-gray-500">Keine Anfragen passend zum Filter.</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-gray-100 text-sm">
@@ -1073,7 +1152,7 @@ export function Nachbuchungen() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {groupedRows.map((gRows) => {
+                {filteredGroupedRows.map((gRows) => {
                   const r0 = gRows[0];
                   const allAnswered = gRows.every((r) => r.status === 'beantwortet');
                   const anyAnswered = gRows.some((r) => r.status === 'beantwortet');
