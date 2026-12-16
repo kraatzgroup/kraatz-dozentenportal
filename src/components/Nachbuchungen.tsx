@@ -380,11 +380,18 @@ export function Nachbuchungen() {
   })();
 
   const exportFilteredRows = () => {
-    const flat = filteredGroupedRows.flat().slice().sort((a, b) => {
-      const tn = (a.teilnehmer_name || '').localeCompare(b.teilnehmer_name || '', 'de');
-      if (tn !== 0) return tn;
-      return a.rechtsgebiet.localeCompare(b.rechtsgebiet, 'de');
-    });
+    const flat = filteredGroupedRows
+      .flat()
+      .filter((r) => r.antwort_bedarf === true)
+      .sort((a, b) => {
+        const tn = (a.teilnehmer_name || '').localeCompare(b.teilnehmer_name || '', 'de');
+        if (tn !== 0) return tn;
+        return a.rechtsgebiet.localeCompare(b.rechtsgebiet, 'de');
+      });
+    if (flat.length === 0) {
+      addToast('Keine Anfragen mit Nachbuchungsbedarf im aktuellen Filter', 'error');
+      return;
+    }
     const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
     const data = flat.map((r) => ({
       'Teilnehmer': r.teilnehmer_name || '',
@@ -1115,7 +1122,7 @@ export function Nachbuchungen() {
               onClick={exportFilteredRows}
               disabled={filteredGroupedRows.length === 0}
               className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-primary disabled:opacity-40 disabled:hover:text-gray-500"
-              title="Gefilterte Anfragen als Excel-Datei exportieren"
+              title="Anfragen mit Nachbuchungsbedarf (Ja) als Excel-Datei exportieren"
             >
               <Download className="h-4 w-4" />
               <span className="hidden sm:inline">Export</span>
