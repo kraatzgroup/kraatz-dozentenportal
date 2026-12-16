@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookPlus, Loader2, Send, RefreshCw, Search, UserPlus, Pencil, Trash2, Bell, ChevronDown, ChevronUp, Plus, CalendarClock, X } from 'lucide-react';
+import { BookPlus, Loader2, Send, RefreshCw, Search, UserPlus, Pencil, Trash2, Bell, ChevronDown, ChevronUp, Plus, CalendarClock, X, Download } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { supabase } from '../lib/supabase';
 import { useToastStore } from '../store/toastStore';
 import { useAuthStore } from '../store/authStore';
@@ -377,6 +378,44 @@ export function Nachbuchungen() {
       return true;
     });
   })();
+
+  const exportFilteredRows = () => {
+    const flat = filteredGroupedRows.flat().slice().sort((a, b) => {
+      const tn = (a.teilnehmer_name || '').localeCompare(b.teilnehmer_name || '', 'de');
+      if (tn !== 0) return tn;
+      return a.rechtsgebiet.localeCompare(b.rechtsgebiet, 'de');
+    });
+    const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+    const data = flat.map((r) => ({
+      'Teilnehmer': r.teilnehmer_name || '',
+      'TN-Nummer': r.teilnehmer_tn_nummer || '',
+      'Rechtsgebiet': r.rechtsgebiet,
+      'Dozent': dozentNameMap[r.dozent_id || ''] || '',
+      'Status': r.status === 'beantwortet' ? 'Beantwortet' : r.status === 'geplant' ? 'Geplant' : 'Ausstehend',
+      'Gesendet am': fmtDate(r.sent_at),
+      'Beantwortet am': fmtDate(r.responded_at),
+      'Nachbuchungsbedarf': r.antwort_bedarf === true ? 'Ja' : r.antwort_bedarf === false ? 'Nein' : '',
+      'Stunden': r.antwort_stunden ?? '',
+      'Erreichbarkeit': r.antwort_erreichbar || '',
+      'Grund/Lernziel': r.antwort_grund_lernziel || '',
+      'Notiz': r.antwort_notiz || '',
+      'Nachbuchung zustande': r.nachbuchung_zustande === true ? 'Ja' : r.nachbuchung_zustande === false ? 'Nein' : '',
+      'Nachbuchung Stunden': r.nachbuchung_stunden ?? '',
+      'Provision': r.nachbuchung_provision ?? '',
+    }));
+    const ws = XLSX.utils.json_to_sheet(data);
+    ws['!cols'] = [
+      { wch: 24 }, { wch: 10 }, { wch: 18 }, { wch: 24 }, { wch: 12 },
+      { wch: 17 }, { wch: 17 }, { wch: 18 }, { wch: 8 }, { wch: 30 },
+      { wch: 40 }, { wch: 40 }, { wch: 18 }, { wch: 12 }, { wch: 10 },
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Nachbuchungen');
+    const now = new Date();
+    const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const filterSuffix = statusFilter === 'alle' && bedarfFilter === 'alle' ? '' : `-${statusFilter === 'alle' ? '' : statusFilter}${bedarfFilter === 'alle' ? '' : '-' + bedarfFilter}`.replace(/^-/, '');
+    XLSX.writeFile(wb, `nachbuchungen-${stamp}${filterSuffix ? '-' + filterSuffix : ''}.xlsx`);
+  };
 
   const selectTeilnehmer = (t: TeilnehmerOption) => {
     setSelectedTeilnehmerId(t.id);
@@ -1071,13 +1110,24 @@ export function Nachbuchungen() {
               Gelb = ausstehend · Rot = Handlungsbedarf (nach 3 Tagen) · Grün = Antwort eingereicht
             </p>
           </div>
-          <button
-            onClick={() => fetchList()}
-            className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-primary"
-            title="Aktualisieren"
-          >
-            <RefreshCw className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={exportFilteredRows}
+              disabled={filteredGroupedRows.length === 0}
+              className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-primary disabled:opacity-40 disabled:hover:text-gray-500"
+              title="Gefilterte Anfragen als Excel-Datei exportieren"
+            >
+              <Download className="h-4 w-4" />
+              <span className="hidden sm:inline">Export</span>
+            </button>
+            <button
+              onClick={() => fetchList()}
+              className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-primary"
+              title="Aktualisieren"
+            >
+              <RefreshCw className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         {/* Filter */}
